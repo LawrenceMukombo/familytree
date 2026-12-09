@@ -68,6 +68,239 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res) => {
   }
 });
 
+// Import a full KinWeave JSON export as a new private family tree (lossless migration across servers)
+router.post('/import/json', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const payload = req.body?.exportData || req.body;
+    if (!payload || !Array.isArray(payload.people)) {
+      res.status(400).json({
+        success: false,
+        message: 'Invalid KinWeave JSON export file. Expected a file exported via "Export Full JSON".',
+        code: 'INVALID_IMPORT_JSON',
+      });
+      return;
+    }
+
+    const db = await getDb();
+    const rawTree = (payload.tree || {}) as Record<string, unknown>;
+    const treeName = String(req.body?.overrideName || rawTree.name || 'Imported Family Tree').trim().slice(0, 140);
+    const treeDesc = String(rawTree.description || 'Imported from KinWeave JSON export').slice(0, 1000);
+    const treeLocale = String(rawTree.locale || req.user!.locale || 'en').slice(0, 16);
+
+    const newTreeId = `tree_${crypto.randomUUID()}`;
+    await db.query(
+      `INSERT INTO family_trees (id, name, description, owner_id, privacy_mode, locale, settings)
+       VALUES ($1, $2, $3, $4, 'private', $5, $6::jsonb)`,
+      [
+        newTreeId,
+        treeName,
+        treeDesc,
+        req.user!.id,
+        treeLocale,
+        JSON.stringify({ defaultLivingVisibility: 'tree_members', allowYouthStories: true, gamificationEnabled: true }),
+      ]
+    );
+    await db.query(
+      `INSERT INTO tree_memberships (id, tree_id, user_id, role, status)
+       VALUES ($1, $2, $3, 'owner', 'active')`,
+      [`mem_${crypto.randomUUID()}`, newTreeId, req.user!.id]
+    );
+
+    const personIdMap = new Map<string, string>();
+    const sourceIdMap = new Map<string, string>();
+
+    // 1. Custom field definitions
+    const customFields = Array.isArray(payload.customFields) ? (payload.customFields as Record<string, unknown>[]) : [];
+    for (const cf of customFields) {
+      await db.query(
+        `INSERT INTO custom_field_definitions
+           (id, tree_id, field_key, label, help_text, target_scope, field_type, options, display_order, visibility, retired, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12)
+         ON CONFLICT (tree_id, field_key) DO NOTHING`,
+        [
+          `cf_${crypto.randomUUID()}`,
+          newTreeId,
+          String(cf.field_key || cf.fieldKey || `field_${Date.now()}`),
+          String(cf.label || 'Custom Field').slice(0, 100),
+          String(cf.help_text || cf.helpText || ''),
+          String(cf.target_scope || cf.targetScope || 'person'),
+          String(cf.field_type || cf.fieldType || 'short_text'),
+          JSON.stringify(Array.isArray(cf.options) ? cf.options : []),
+          Number(cf.display_order || cf.displayOrder || 0),
+          String(cf.visibility || 'tree_members'),
+          Boolean(cf.retired),
+          req.user!.id,
+        ]
+      );
+    }
+
+    // 2. Sources
+    const sources = Array.isArray(payload.sources) ? (payload.sources as Record<string, unknown>[]) : [];
+    for (const s of sources) {
+      const oldId = String(s.id || '');
+      const newSid = `src_${crypto.randomUUID()}`;
+      if (oldId) sourceIdMap.set(oldId, newSid);
+      await db.query(
+        `INSERT INTO sources (id, tree_id, source_type, title, citation, url, reliability_notes, date_accessed, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [
+          newSid,
+          newTreeId,
+          String(s.source_type || s.sourceType || 'family_document'),
+          String(s.title || 'Source').slice(0, 200),
+          String(s.citation || ''),
+          s.url ? String(s.url) : null,
+          String(s.reliability_notes || s.reliabilityNotes || ''),
+          s.date_accessed || s.dateAccessed ? String(s.date_accessed || s.dateAccessed) : null,
+          req.user!.id,
+        ]
+      );
+    }
+
+    // 3. People (preserving split names, aliases, birth order, uncertain dates, places, notes, custom values)
+    const people = payload.people as Record<string, unknown>[];
+    for (const p of people) {
+      const oldId = String(p.id || '');
+      const newPid = `per_${crypto.randomUUID()}`;
+      if (oldId) personIdMap.set(oldId, newPid);
+      await db.query(
+        `INSERT INTO people (
+           id, tree_id, display_name, given_name, middle_name, other_names, family_name, aliases, sex_gender,
+           life_status, birth_date, birth_place, death_date, death_place, notes, birth_order,
+           visibility, custom_values, created_by, updated_by
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11::jsonb,$12,$13::jsonb,$14,$15,$16,$17,$18::jsonb,$19,$19)`,
+        [
+          newPid,
+          newTreeId,
+          String(p.display_name || p.displayName || 'Unnamed').slice(0, 160),
+          String(p.given_name || p.givenName || ''),
+          String(p.middle_name || p.middleName || ''),
+          String(p.other_names || p.otherNames || ''),
+          String(p.family_name || p.familyName || ''),
+          JSON.stringify(Array.isArray(p.aliases) ? p.aliases : []),
+          String(p.sex_gender || p.sexGender || ''),
+          ['living', 'deceased', 'unknown'].includes(String(p.life_status || p.lifeStatus))
+            ? String(p.life_status || p.lifeStatus)
+            : 'living',
+          JSON.stringify(p.birth_date || p.birthDate || { precision: 'not_researched' }),
+          String(p.birth_place || p.birthPlace || ''),
+          JSON.stringify(p.death_date || p.deathDate || { precision: 'not_applicable' }),
+          String(p.death_place || p.deathPlace || ''),
+          String(p.notes || ''),
+          p.birth_order !== undefined && p.birth_order !== null
+            ? Number(p.birth_order)
+            : p.birthOrder !== undefined && p.birthOrder !== null
+              ? Number(p.birthOrder)
+              : null,
+          String(p.visibility || 'tree_members'),
+          JSON.stringify(p.custom_values || p.customValues || {}),
+          req.user!.id,
+        ]
+      );
+    }
+
+    // 4. Relationships
+    const relationships = Array.isArray(payload.relationships) ? (payload.relationships as Record<string, unknown>[]) : [];
+    let relCount = 0;
+    for (const r of relationships) {
+      const na = personIdMap.get(String(r.person_a_id || r.personAId || ''));
+      const nb = personIdMap.get(String(r.person_b_id || r.personBId || ''));
+      if (!na || !nb) continue;
+      const mappedSrcs = (Array.isArray(r.source_ids || r.sourceIds) ? ((r.source_ids || r.sourceIds) as string[]) : [])
+        .map((sid) => sourceIdMap.get(String(sid)))
+        .filter(Boolean);
+      await db.query(
+        `INSERT INTO relationships (
+           id, tree_id, person_a_id, person_b_id, type, status, start_date, end_date,
+           confidence, notes, source_ids, custom_values, created_by
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11::jsonb,$12::jsonb,$13)`,
+        [
+          `rel_${crypto.randomUUID()}`,
+          newTreeId,
+          na,
+          nb,
+          String(r.type || 'biological_parent'),
+          String(r.status || 'active'),
+          r.start_date || r.startDate ? JSON.stringify(r.start_date || r.startDate) : null,
+          r.end_date || r.endDate ? JSON.stringify(r.end_date || r.endDate) : null,
+          String(r.confidence || 'unsourced'),
+          String(r.notes || ''),
+          JSON.stringify(mappedSrcs),
+          JSON.stringify(r.custom_values || r.customValues || {}),
+          req.user!.id,
+        ]
+      );
+      relCount += 1;
+    }
+
+    // 5. Stories
+    const stories = Array.isArray(payload.stories) ? (payload.stories as Record<string, unknown>[]) : [];
+    let storyCount = 0;
+    for (const s of stories) {
+      if (s.deleted_at) continue;
+      const mappedPids = (Array.isArray(s.person_ids || s.personIds) ? ((s.person_ids || s.personIds) as string[]) : [])
+        .map((pid) => personIdMap.get(String(pid)))
+        .filter(Boolean);
+      await db.query(
+        `INSERT INTO stories (id, tree_id, title, body, story_type, person_ids, source_ids, media_ids, visibility, consented, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6::jsonb,'[]'::jsonb,'[]'::jsonb,$7,$8,$9)`,
+        [
+          `sty_${crypto.randomUUID()}`,
+          newTreeId,
+          String(s.title || 'Family Story').slice(0, 200),
+          String(s.body || ''),
+          String(s.story_type || s.storyType || 'memory'),
+          JSON.stringify(mappedPids),
+          String(s.visibility || 'tree_members'),
+          s.consented !== false,
+          req.user!.id,
+        ]
+      );
+      storyCount += 1;
+    }
+
+    // 6. Life Events
+    const events = Array.isArray(payload.events) ? (payload.events as Record<string, unknown>[]) : [];
+    for (const ev of events) {
+      const mappedPid = ev.person_id || ev.personId ? personIdMap.get(String(ev.person_id || ev.personId)) || null : null;
+      await db.query(
+        `INSERT INTO life_events (id, tree_id, person_id, title, event_type, event_date, place, description, source_ids, media_ids, custom_values, visibility, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,'[]'::jsonb,'[]'::jsonb,$9::jsonb,$10,$11)`,
+        [
+          `evt_${crypto.randomUUID()}`,
+          newTreeId,
+          mappedPid,
+          String(ev.title || 'Event').slice(0, 160),
+          String(ev.event_type || ev.eventType || 'milestone'),
+          JSON.stringify(ev.event_date || ev.eventDate || { precision: 'not_researched' }),
+          String(ev.place || ''),
+          String(ev.description || ''),
+          JSON.stringify(ev.custom_values || ev.customValues || {}),
+          String(ev.visibility || 'tree_members'),
+          req.user!.id,
+        ]
+      );
+    }
+
+    await recordAuditEvent({
+      treeId: newTreeId,
+      actorId: req.user!.id,
+      action: 'tree.imported_json',
+      entityType: 'family_tree',
+      entityId: newTreeId,
+      afterState: { treeName, personCount: personIdMap.size, relCount, storyCount },
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `Imported "${treeName}" with ${personIdMap.size} people, ${relCount} relationship(s), and ${storyCount} story(ies).`,
+      data: { treeId: newTreeId, personCount: personIdMap.size, relationshipCount: relCount, storyCount },
+    });
+  } catch {
+    res.status(500).json({ success: false, message: 'Unable to import KinWeave JSON file.', code: 'IMPORT_JSON_ERROR' });
+  }
+});
+
 // Create a new private family tree (optionally with a starting person)
 router.post('/', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {

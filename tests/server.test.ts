@@ -235,6 +235,16 @@ test('end-to-end family tree workflow: auth, RBAC, relationships, custom fields,
   const jsonExport = await req(`/api/trees/${treeId}/export/json`, { token: ownerToken });
   assert.equal(jsonExport.status, 200);
 
+  // 12b. Lossless KinWeave JSON Import round-trip
+  const importJsonRes = await req('/api/trees/import/json', {
+    method: 'POST',
+    token: ownerToken,
+    body: { exportData: jsonExport.json.data, overrideName: 'Imported Okafor Tree' },
+  });
+  assert.equal(importJsonRes.status, 201);
+  assert.equal((importJsonRes.json.data as { personCount: number }).personCount, 2);
+  assert.equal((importJsonRes.json.data as { relationshipCount: number }).relationshipCount, 1);
+
   // 13. Rename tree & generate a branch tree from a specific person/generation
   const renameRes = await req(`/api/trees/${treeId}`, {
     method: 'PATCH',

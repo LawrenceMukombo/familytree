@@ -124,9 +124,45 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
           Create a private tree in under a minute, add a starting person, and invite relatives when you are ready.
           Everything you add stays private to your tree members by default.
         </p>
-        <button type="button" className="btn btn-primary" onClick={onOpenNewTree}>
-          + Create My First Family Tree
-        </button>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button type="button" className="btn btn-primary" onClick={onOpenNewTree}>
+            + Create My First Family Tree
+          </button>
+          <label className="btn" style={{ cursor: 'pointer' }}>
+            Import KinWeave JSON File
+            <input
+              type="file"
+              accept="application/json,.json"
+              style={{ display: 'none' }}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                setRecovering(true);
+                try {
+                  const text = await file.text();
+                  const parsed = JSON.parse(text);
+                  const res = await apiRequest<{ treeId: string }>('/api/trees/import/json', {
+                    method: 'POST',
+                    body: { exportData: parsed },
+                  });
+                  if (res.success && res.data?.treeId) {
+                    setBanner(res.message);
+                    await refreshTrees();
+                    selectTree(res.data.treeId);
+                    await refreshTreeData(res.data.treeId);
+                  } else {
+                    setBanner(res.message || 'Import failed.');
+                  }
+                } catch {
+                  setBanner('Invalid JSON file selected.');
+                } finally {
+                  setRecovering(false);
+                  e.target.value = '';
+                }
+              }}
+            />
+          </label>
+        </div>
 
         {cachedSnapshots.length > 0 && (
           <div className="card" style={{ marginTop: 18, background: 'var(--primary-soft)' }}>
