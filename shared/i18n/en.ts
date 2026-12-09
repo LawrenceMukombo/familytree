@@ -33,10 +33,11 @@ export const en = {
       'Photos may contain device and GPS location metadata (EXIF). Keep "Strip location & camera metadata" enabled to protect your family’s privacy.',
   },
   roles: {
-    owner: 'Owner — Full tree control, roles, exports & deletion',
-    editor: 'Editor — Add & edit people, stories, sources & review suggestions',
+    owner: 'Owner (Initial Admin) — Full tree control, ownership transfer & deletion',
+    admin: 'Co-Admin (Manager) — Permanent management: add members, roles, custom fields & edits',
+    editor: 'Editor — Permanent edit access: people, stories, sources & review suggestions',
     contributor: 'Contributor — Suggest edits with rationale & evidence for review',
-    viewer: 'Viewer — Read-only access to permitted tree records',
+    viewer: 'Viewer — Permanent read-only access to permitted tree records',
     youth: 'Child / Youth — Age-appropriate view with guardian-controlled visibility',
   },
 } as const;

@@ -1,4 +1,4 @@
-export type TreeRole = 'owner' | 'editor' | 'contributor' | 'viewer' | 'youth';
+export type TreeRole = 'owner' | 'admin' | 'editor' | 'contributor' | 'viewer' | 'youth';
 
 export type PrivacyMode = 'private' | 'family_invite_only';
 
@@ -147,6 +147,7 @@ export interface TreeInvitation {
   invitedEmail?: string | null;
   role: TreeRole;
   token: string;
+  joinCode?: string | null;
   expiresAt: string;
   revokedAt?: string | null;
   acceptedBy?: string | null;

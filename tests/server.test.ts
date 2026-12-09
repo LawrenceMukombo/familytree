@@ -447,4 +447,35 @@ test('end-to-end family tree workflow: auth, RBAC, relationships, custom fields,
   });
   assert.equal(extSync.status, 200);
   assert.equal((extSync.json.data as { applied: string[] }).applied.length, 2);
+
+  // 21. Co-Admin (permanent management), Direct Add by Email, and short Join Code invite
+  const promoteCoAdmin = await req(`/api/trees/${treeId}/members/direct`, {
+    method: 'POST',
+    token: ownerToken,
+    body: { email: 'cousin@family.test', role: 'admin' },
+  });
+  assert.equal(promoteCoAdmin.status, 201);
+  assert.equal((promoteCoAdmin.json.data as { mode: string }).mode, 'added_directly');
+
+  // Co-Admin can create an invitation with a short Join Code for a new relative
+  const coAdminInvite = await req(`/api/trees/${treeId}/invitations`, {
+    method: 'POST',
+    token: contribToken,
+    body: { role: 'editor', expiresInHours: 168 },
+  });
+  assert.equal(coAdminInvite.status, 201);
+  const joinCode = ((coAdminInvite.json.data as { invitation: { joinCode: string } }).invitation).joinCode;
+  assert.ok(joinCode && joinCode.startsWith('KW-'));
+
+  // Preview invitation using the short Join Code (case-insensitive)
+  const previewByCode = await req(`/api/trees/invitations/preview/${joinCode.toLowerCase()}`);
+  assert.equal(previewByCode.status, 200);
+
+  // Co-Admin CANNOT delete the tree (Owner-only safeguard preserved)
+  const coAdminDeleteBlocked = await req(`/api/trees/${treeId}`, {
+    method: 'DELETE',
+    token: contribToken,
+    body: { confirm: 'DELETE_TREE' },
+  });
+  assert.equal(coAdminDeleteBlocked.status, 403);
 });

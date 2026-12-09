@@ -19,7 +19,8 @@ export const ROLE_RANK: Record<TreeRole, number> = {
   viewer: 2,
   contributor: 3,
   editor: 4,
-  owner: 5,
+  admin: 5,
+  owner: 6,
 };
 
 export const VALID_RELATIONSHIP_TYPES: readonly RelationshipType[] = [

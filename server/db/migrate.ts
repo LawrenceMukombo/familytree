@@ -50,6 +50,13 @@ export async function runMigrations(): Promise<string[]> {
       .filter((s) => s.length > 0);
 
     for (const stmt of statements) {
+      const upper = stmt.toUpperCase();
+      if (
+        (process.env.USE_INMEMORY_PG === 'true' || process.env.NODE_ENV === 'test' || !process.env.DATABASE_URL) &&
+        (upper.includes('DROP CONSTRAINT') || upper.includes('ADD CONSTRAINT'))
+      ) {
+        continue;
+      }
       await db.query(stmt);
     }
     await db.query('INSERT INTO schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING', [file]);

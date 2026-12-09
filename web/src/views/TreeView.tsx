@@ -34,6 +34,9 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
   const [branchMaxDown, setBranchMaxDown] = useState(0);
   const [branchSaving, setBranchSaving] = useState(false);
   const [arrangeParent, setArrangeParent] = useState<Person | null>(null);
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [joinPreview, setJoinPreview] = useState<{ treeName: string; role: string } | null>(null);
+  const [joinStatus, setJoinStatus] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [cachedSnapshots, setCachedSnapshots] = useState<
     Array<{ treeId: string; people: Person[]; relationships: Relationship[] }>
@@ -164,6 +167,74 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
           </label>
         </div>
 
+        {/* Join an Existing Family Tree via Invite Code or Link (great for WhatsApp & Android APK!) */}
+        <div className="card" style={{ marginTop: 18, background: 'var(--surface-alt)' }}>
+          <strong style={{ display: 'block', marginBottom: 4 }}>Have an Invite Code or Link from a Relative?</strong>
+          <p className="help-text" style={{ margin: '0 0 10px 0' }}>
+            Paste your 8-character Join Code (e.g. <code>KW-7H4M-9P2X</code>) or invite link from WhatsApp/email to join their private family tree immediately.
+          </p>
+          {joinStatus && <div className="banner" role="status">{joinStatus}</div>}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <input
+              className="input"
+              style={{ flex: '1 1 220px' }}
+              value={joinCodeInput}
+              onChange={(e) => {
+                setJoinCodeInput(e.target.value);
+                setJoinPreview(null);
+              }}
+              placeholder="Paste Join Code (KW-XXXX-XXXX) or invite link…"
+            />
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={async () => {
+                const raw = joinCodeInput.trim();
+                if (!raw) return;
+                setJoinStatus(null);
+                const res = await apiRequest<{ treeName: string; role: string }>(
+                  `/api/trees/invitations/preview/${encodeURIComponent(raw)}`
+                );
+                if (res.success && res.data) {
+                  setJoinPreview(res.data);
+                } else {
+                  setJoinStatus(res.message);
+                }
+              }}
+            >
+              Preview
+            </button>
+          </div>
+          {joinPreview && (
+            <div className="banner banner-success" style={{ marginTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span>
+                Join <strong>{joinPreview.treeName}</strong> with permanent <strong>{joinPreview.role}</strong> access?
+              </span>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={async () => {
+                  const res = await apiRequest<{ treeId: string }>(
+                    `/api/trees/invitations/accept/${encodeURIComponent(joinCodeInput.trim())}`,
+                    { method: 'POST' }
+                  );
+                  if (res.success && res.data?.treeId) {
+                    setJoinCodeInput('');
+                    setJoinPreview(null);
+                    await refreshTrees();
+                    selectTree(res.data.treeId);
+                    await refreshTreeData(res.data.treeId);
+                  } else {
+                    setJoinStatus(res.message);
+                  }
+                }}
+              >
+                Accept &amp; Join Tree
+              </button>
+            </div>
+          )}
+        </div>
+
         {cachedSnapshots.length > 0 && (
           <div className="card" style={{ marginTop: 18, background: 'var(--primary-soft)' }}>
             <strong>Offline Browser Cache Found</strong>
@@ -194,7 +265,7 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
   }
 
   const role = activeTree.role || 'viewer';
-  const canEdit = role === 'owner' || role === 'editor';
+  const canEdit = role === 'owner' || role === 'admin' || role === 'editor';
 
   if (people.length === 0) {
     return (

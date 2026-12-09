@@ -968,7 +968,7 @@ router.get('/custom-fields', requireAuth, requireTreeRole('youth'), async (req: 
   }
 });
 
-router.post('/custom-fields', requireAuth, requireTreeRole('owner'), async (req: AuthenticatedRequest, res) => {
+router.post('/custom-fields', requireAuth, requireTreeRole('admin'), async (req: AuthenticatedRequest, res) => {
   try {
     const label = String(req.body?.label || '').trim();
     const targetScope = String(req.body?.targetScope || 'person');
@@ -1037,7 +1037,7 @@ router.post('/custom-fields', requireAuth, requireTreeRole('owner'), async (req:
   }
 });
 
-router.patch('/custom-fields/:fieldId', requireAuth, requireTreeRole('owner'), async (req: AuthenticatedRequest, res) => {
+router.patch('/custom-fields/:fieldId', requireAuth, requireTreeRole('admin'), async (req: AuthenticatedRequest, res) => {
   try {
     const db = await getDb();
     const curRes = await db.query('SELECT * FROM custom_field_definitions WHERE id = $1 AND tree_id = $2', [

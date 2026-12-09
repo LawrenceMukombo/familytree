@@ -11,6 +11,24 @@ import { PARENT_LIKE_TYPES } from '../../shared/validation.ts';
 const router = Router();
 const inviteLimiter = createRateLimiter(30, 15 * 60 * 1000);
 
+function generateJoinCode(): string {
+  const chars = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+  const pick = (n: number) => {
+    const bytes = crypto.randomBytes(n);
+    let out = '';
+    for (let i = 0; i < n; i++) out += chars[bytes[i] % chars.length];
+    return out;
+  };
+  return `KW-${pick(4)}-${pick(4)}`;
+}
+
+function normalizeInviteLookup(raw: string): string {
+  const trimmed = raw.trim();
+  const urlMatch = trimmed.match(/[?&]invite=([a-zA-Z0-9_-]+)/);
+  if (urlMatch) return urlMatch[1];
+  return trimmed;
+}
+
 // List trees the signed-in user belongs to
 router.get('/', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
@@ -924,18 +942,134 @@ router.get('/:treeId/members', requireAuth, requireTreeRole('viewer'), async (re
   }
 });
 
-router.patch('/:treeId/members/:userId', requireAuth, requireTreeRole('owner'), async (req: AuthenticatedRequest, res) => {
+// Direct Add Member by Email (Owner or Co-Admin):
+// - If the email already has a KinWeave account -> immediately grants permanent membership!
+// - If not registered yet -> creates an expiring invitation with a Join Code for WhatsApp / Email sharing.
+router.post('/:treeId/members/direct', requireAuth, requireTreeRole('admin'), inviteLimiter, async (req: AuthenticatedRequest, res) => {
+  try {
+    const treeId = String(req.params.treeId);
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const role = String(req.body?.role || 'editor') as TreeRole;
+    const expiresInHours = Math.min(Math.max(Number(req.body?.expiresInHours || 168), 1), 720);
+
+    if (!email || !email.includes('@')) {
+      res.status(400).json({ success: false, message: 'Enter a valid email address.', code: 'INVALID_EMAIL' });
+      return;
+    }
+    if (!['admin', 'editor', 'contributor', 'viewer', 'youth'].includes(role)) {
+      res.status(400).json({ success: false, message: 'Choose a valid member role.', code: 'INVALID_ROLE' });
+      return;
+    }
+
+    const db = await getDb();
+    const existingUser = await db.query<{ id: string; display_name: string; email: string }>(
+      'SELECT id, display_name, email FROM users WHERE email = $1 AND deleted_at IS NULL',
+      [email]
+    );
+
+    const found = existingUser.rows[0];
+    if (found) {
+      // Prevent demoting the tree owner
+      const treeRow = await db.query<{ owner_id: string }>('SELECT owner_id FROM family_trees WHERE id = $1', [treeId]);
+      if (treeRow.rows[0]?.owner_id === found.id) {
+        res.status(400).json({ success: false, message: 'This user is already the Owner of this family tree.', code: 'ALREADY_OWNER' });
+        return;
+      }
+
+      const memId = `mem_${crypto.randomUUID()}`;
+      await db.query(
+        `INSERT INTO tree_memberships (id, tree_id, user_id, role, status)
+         VALUES ($1, $2, $3, $4, 'active')
+         ON CONFLICT (tree_id, user_id) DO UPDATE SET role = EXCLUDED.role, status = 'active', revoked_at = NULL`,
+        [memId, treeId, found.id, role]
+      );
+
+      await recordAuditEvent({
+        treeId,
+        actorId: req.user!.id,
+        action: 'member.added_directly',
+        entityType: 'membership',
+        entityId: found.id,
+        afterState: { role },
+      });
+
+      res.status(201).json({
+        success: true,
+        message: `${found.display_name} now has permanent "${role}" access to this family tree!`,
+        data: {
+          mode: 'added_directly',
+          member: {
+            id: memId,
+            treeId,
+            userId: found.id,
+            email: found.email,
+            displayName: found.display_name,
+            role,
+            status: 'active',
+            joinedAt: new Date().toISOString(),
+          },
+        },
+      });
+      return;
+    }
+
+    // User does not have an account yet -> create invitation with short Join Code ready for WhatsApp / Email
+    const id = `inv_${crypto.randomUUID()}`;
+    const token = crypto.randomBytes(20).toString('hex');
+    const joinCode = generateJoinCode();
+    const expiresAt = new Date(Date.now() + expiresInHours * 3600 * 1000).toISOString();
+
+    await db.query(
+      `INSERT INTO tree_invitations (id, tree_id, invited_email, role, token, join_code, expires_at, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [id, treeId, email, role, token, joinCode, expiresAt, req.user!.id]
+    );
+
+    await recordAuditEvent({
+      treeId,
+      actorId: req.user!.id,
+      action: 'invitation.created',
+      entityType: 'invitation',
+      entityId: id,
+      afterState: { role, expiresAt },
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `No KinWeave account exists for ${email} yet — created a shareable invite link and Join Code (${joinCode}). Once they join, their "${role}" access is permanent.`,
+      data: {
+        mode: 'invitation_created',
+        invitation: {
+          id,
+          treeId,
+          invitedEmail: email,
+          role,
+          token,
+          joinCode,
+          expiresAt,
+          createdBy: req.user!.id,
+          createdAt: new Date().toISOString(),
+        },
+      },
+    });
+  } catch {
+    res.status(500).json({ success: false, message: 'Unable to add member right now.', code: 'DIRECT_ADD_ERROR' });
+  }
+});
+
+router.patch('/:treeId/members/:userId', requireAuth, requireTreeRole('admin'), async (req: AuthenticatedRequest, res) => {
   try {
     const role = String(req.body?.role || '') as TreeRole;
-    if (!['editor', 'contributor', 'viewer', 'youth'].includes(role)) {
+    if (!['admin', 'editor', 'contributor', 'viewer', 'youth'].includes(role)) {
       res.status(400).json({ success: false, message: 'Invalid role selected.', code: 'INVALID_ROLE' });
       return;
     }
-    if (req.params.userId === req.user!.id) {
-      res.status(400).json({ success: false, message: 'Use ownership transfer to change the owner role.', code: 'CANNOT_DEMOTE_OWNER' });
+    const db = await getDb();
+    const treeRow = await db.query<{ owner_id: string }>('SELECT owner_id FROM family_trees WHERE id = $1', [req.params.treeId]);
+    if (treeRow.rows[0]?.owner_id === req.params.userId) {
+      res.status(400).json({ success: false, message: 'Use ownership transfer to change the Owner role.', code: 'CANNOT_DEMOTE_OWNER' });
       return;
     }
-    const db = await getDb();
     await db.query('UPDATE tree_memberships SET role = $1 WHERE tree_id = $2 AND user_id = $3', [
       role,
       req.params.treeId,
@@ -955,13 +1089,14 @@ router.patch('/:treeId/members/:userId', requireAuth, requireTreeRole('owner'), 
   }
 });
 
-router.delete('/:treeId/members/:userId', requireAuth, requireTreeRole('owner'), async (req: AuthenticatedRequest, res) => {
+router.delete('/:treeId/members/:userId', requireAuth, requireTreeRole('admin'), async (req: AuthenticatedRequest, res) => {
   try {
-    if (req.params.userId === req.user!.id) {
-      res.status(400).json({ success: false, message: 'Owner cannot remove themselves.', code: 'CANNOT_REMOVE_OWNER' });
+    const db = await getDb();
+    const treeRow = await db.query<{ owner_id: string }>('SELECT owner_id FROM family_trees WHERE id = $1', [req.params.treeId]);
+    if (treeRow.rows[0]?.owner_id === req.params.userId) {
+      res.status(400).json({ success: false, message: 'The tree Owner cannot be removed.', code: 'CANNOT_REMOVE_OWNER' });
       return;
     }
-    const db = await getDb();
     await db.query(
       "UPDATE tree_memberships SET status = 'revoked', revoked_at = NOW() WHERE tree_id = $1 AND user_id = $2",
       [req.params.treeId, req.params.userId]
@@ -979,8 +1114,8 @@ router.delete('/:treeId/members/:userId', requireAuth, requireTreeRole('owner'),
   }
 });
 
-// Expiring, revocable invitations
-router.get('/:treeId/invitations', requireAuth, requireTreeRole('owner'), async (req: AuthenticatedRequest, res) => {
+// Expiring, revocable invitations (Owner or Co-Admin)
+router.get('/:treeId/invitations', requireAuth, requireTreeRole('admin'), async (req: AuthenticatedRequest, res) => {
   try {
     const db = await getDb();
     const result = await db.query<{
@@ -989,6 +1124,7 @@ router.get('/:treeId/invitations', requireAuth, requireTreeRole('owner'), async 
       invited_email: string | null;
       role: TreeRole;
       token: string;
+      join_code: string | null;
       expires_at: string;
       revoked_at: string | null;
       accepted_by: string | null;
@@ -1007,6 +1143,7 @@ router.get('/:treeId/invitations', requireAuth, requireTreeRole('owner'), async 
           invitedEmail: r.invited_email,
           role: r.role,
           token: r.token,
+          joinCode: r.join_code || null,
           expiresAt: new Date(r.expires_at).toISOString(),
           revokedAt: r.revoked_at ? new Date(r.revoked_at).toISOString() : null,
           acceptedBy: r.accepted_by,
@@ -1021,24 +1158,25 @@ router.get('/:treeId/invitations', requireAuth, requireTreeRole('owner'), async 
   }
 });
 
-router.post('/:treeId/invitations', requireAuth, requireTreeRole('owner'), inviteLimiter, async (req: AuthenticatedRequest, res) => {
+router.post('/:treeId/invitations', requireAuth, requireTreeRole('admin'), inviteLimiter, async (req: AuthenticatedRequest, res) => {
   try {
     const role = String(req.body?.role || 'contributor') as TreeRole;
-    if (!['editor', 'contributor', 'viewer', 'youth'].includes(role)) {
+    if (!['admin', 'editor', 'contributor', 'viewer', 'youth'].includes(role)) {
       res.status(400).json({ success: false, message: 'Choose a valid invitee role.', code: 'INVALID_ROLE' });
       return;
     }
     const invitedEmail = req.body?.email ? String(req.body.email).trim().toLowerCase() : null;
-    const expiresInHours = Math.min(Math.max(Number(req.body?.expiresInHours || 72), 1), 720);
+    const expiresInHours = Math.min(Math.max(Number(req.body?.expiresInHours || 168), 1), 720);
     const expiresAt = new Date(Date.now() + expiresInHours * 3600 * 1000).toISOString();
     const id = `inv_${crypto.randomUUID()}`;
     const token = crypto.randomBytes(20).toString('hex');
+    const joinCode = generateJoinCode();
 
     const db = await getDb();
     await db.query(
-      `INSERT INTO tree_invitations (id, tree_id, invited_email, role, token, expires_at, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [id, req.params.treeId, invitedEmail, role, token, expiresAt, req.user!.id]
+      `INSERT INTO tree_invitations (id, tree_id, invited_email, role, token, join_code, expires_at, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [id, req.params.treeId, invitedEmail, role, token, joinCode, expiresAt, req.user!.id]
     );
 
     await recordAuditEvent({
@@ -1052,7 +1190,7 @@ router.post('/:treeId/invitations', requireAuth, requireTreeRole('owner'), invit
 
     res.status(201).json({
       success: true,
-      message: 'Expiring invitation link created.',
+      message: 'Expiring invitation link & Join Code created.',
       data: {
         invitation: {
           id,
@@ -1060,6 +1198,7 @@ router.post('/:treeId/invitations', requireAuth, requireTreeRole('owner'), invit
           invitedEmail,
           role,
           token,
+          joinCode,
           expiresAt,
           createdBy: req.user!.id,
           createdAt: new Date().toISOString(),
@@ -1071,7 +1210,7 @@ router.post('/:treeId/invitations', requireAuth, requireTreeRole('owner'), invit
   }
 });
 
-router.delete('/:treeId/invitations/:inviteId', requireAuth, requireTreeRole('owner'), async (req: AuthenticatedRequest, res) => {
+router.delete('/:treeId/invitations/:inviteId', requireAuth, requireTreeRole('admin'), async (req: AuthenticatedRequest, res) => {
   try {
     const db = await getDb();
     await db.query('UPDATE tree_invitations SET revoked_at = NOW() WHERE id = $1 AND tree_id = $2', [
@@ -1091,9 +1230,10 @@ router.delete('/:treeId/invitations/:inviteId', requireAuth, requireTreeRole('ow
   }
 });
 
-// Preview an invitation before joining (exposes ONLY tree name & requested role, never tree data)
+// Preview an invitation by token OR short Join Code (exposes ONLY tree name & requested role, never tree data)
 router.get('/invitations/preview/:token', async (req, res) => {
   try {
+    const lookup = normalizeInviteLookup(String(req.params.token || ''));
     const db = await getDb();
     const result = await db.query<{
       id: string;
@@ -1107,14 +1247,14 @@ router.get('/invitations/preview/:token', async (req, res) => {
       `SELECT i.id, i.tree_id, t.name AS tree_name, i.role, i.expires_at, i.revoked_at, i.accepted_at
        FROM tree_invitations i
        JOIN family_trees t ON t.id = i.tree_id
-       WHERE i.token = $1 AND t.deleted_at IS NULL`,
-      [req.params.token]
+       WHERE (i.token = $1 OR UPPER(COALESCE(i.join_code, '')) = UPPER($1)) AND t.deleted_at IS NULL`,
+      [lookup]
     );
     const inv = result.rows[0];
     if (!inv || inv.revoked_at || inv.accepted_at || new Date(inv.expires_at).getTime() <= Date.now()) {
       res.status(404).json({
         success: false,
-        message: 'This invitation link is invalid, expired, or has been revoked.',
+        message: 'This invitation link or Join Code is invalid, expired, or has been revoked.',
         code: 'INVITE_INVALID',
       });
       return;
@@ -1133,9 +1273,10 @@ router.get('/invitations/preview/:token', async (req, res) => {
   }
 });
 
-// Accept an invitation
+// Accept an invitation by token OR short Join Code (grants permanent membership!)
 router.post('/invitations/accept/:token', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
+    const lookup = normalizeInviteLookup(String(req.params.token || ''));
     const db = await getDb();
     const result = await db.query<{
       id: string;
@@ -1145,7 +1286,7 @@ router.post('/invitations/accept/:token', requireAuth, async (req: Authenticated
       expires_at: string;
       revoked_at: string | null;
       accepted_at: string | null;
-    }>('SELECT * FROM tree_invitations WHERE token = $1', [req.params.token]);
+    }>("SELECT * FROM tree_invitations WHERE token = $1 OR UPPER(COALESCE(join_code, '')) = UPPER($1)", [lookup]);
 
     const inv = result.rows[0];
     if (!inv || inv.revoked_at || inv.accepted_at || new Date(inv.expires_at).getTime() <= Date.now()) {

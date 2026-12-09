@@ -22,7 +22,7 @@ export function PeopleView() {
   if (!activeTree) return <div className="card">Select or create a family tree first.</div>;
 
   const role = activeTree.role || 'viewer';
-  const canEdit = role === 'owner' || role === 'editor';
+  const canEdit = role === 'owner' || role === 'admin' || role === 'editor';
 
   const filtered = people.filter((p) => {
     const q = query.trim().toLowerCase();

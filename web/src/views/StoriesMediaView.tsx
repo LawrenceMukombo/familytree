@@ -44,7 +44,7 @@ export function StoriesMediaView() {
 
   if (!activeTree) return <div className="card">Select or create a family tree first.</div>;
   const role = activeTree.role || 'viewer';
-  const canContribute = role === 'owner' || role === 'editor' || role === 'contributor';
+  const canContribute = role === 'owner' || role === 'admin' || role === 'editor' || role === 'contributor';
 
   const handleStorySubmit = async (e: React.FormEvent) => {
     e.preventDefault();

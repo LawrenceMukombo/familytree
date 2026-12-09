@@ -23,7 +23,7 @@ export function ActivityView() {
 
   if (!activeTree) return <div className="card">Select or create a family tree first.</div>;
   const role = activeTree.role || 'viewer';
-  const canReview = role === 'owner' || role === 'editor';
+  const canReview = role === 'owner' || role === 'admin' || role === 'editor';
 
   const handleReview = async (id: string, decision: 'accepted' | 'rejected' | 'clarification_requested') => {
     const res = await apiRequest(`/api/trees/${activeTree.id}/contributions/${id}/review`, {

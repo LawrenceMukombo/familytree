@@ -73,7 +73,7 @@ export function PersonProfileDrawer({
     pushUndo,
   } = useTree();
 
-  const canEdit = role === 'owner' || role === 'editor';
+  const canEdit = role === 'owner' || role === 'admin' || role === 'editor';
   const canSuggest = role === 'contributor';
 
   const initialParts = splitFallbackNames(person);
