@@ -1,0 +1,13 @@
+node_modules/
+dist/
+storage/
+.env
+.env.local
+.env.production
+*.log
+desktop-windows/dist/
+desktop-windows/node_modules/
+mobile-android/android/
+mobile-android/node_modules/
+.DS_Store
+Thumbs.db

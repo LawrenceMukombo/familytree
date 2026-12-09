@@ -1,0 +1,38 @@
+{
+  "name": "KinWeave Family Tree",
+  "short_name": "KinWeave",
+  "description": "Create, verify, explore, and preserve your shared family history — online and offline.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F4",
+  "theme_color": "#1B4332",
+  "orientation": "any",
+  "categories": ["lifestyle", "productivity", "education"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Explore Family Tree",
+      "short_name": "Tree",
+      "url": "/?tab=tree"
+    },
+    {
+      "name": "Add Family Story",
+      "short_name": "Stories",
+      "url": "/?tab=stories"
+    }
+  ]
+}

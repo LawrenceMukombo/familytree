@@ -1,0 +1,14 @@
+{
+  "appId": "org.kinweave.familytree",
+  "appName": "KinWeave Family Tree",
+  "webDir": "../dist/web",
+  "android": {
+    "minWebViewVersion": 80,
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

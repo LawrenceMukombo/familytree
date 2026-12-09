@@ -1,0 +1,40 @@
+{
+  "name": "kinweave-family-tree",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KinWeave Family Tree App — First-class Web, PWA, Windows, and Android genealogy platform",
+  "type": "module",
+  "scripts": {
+    "build": "npm run build:web && npm run build:server",
+    "build:web": "node scripts/build-web.mjs",
+    "build:server": "node scripts/build-server.mjs",
+    "check": "tsc --noEmit",
+    "dev": "npm run build:web && node --watch --experimental-strip-types server/index.ts",
+    "start": "node dist/server/index.js",
+    "db:migrate": "node dist/server/db/migrateCli.js",
+    "test": "node --test tests/*.test.ts",
+    "icons:generate": "node scripts/generate-icons.mjs"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "express": "^5.1.0",
+    "helmet": "^8.1.0",
+    "pg": "^8.14.1",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.8",
+    "@types/express": "^5.0.1",
+    "@types/node": "^22.14.0",
+    "@types/pg": "^8.11.11",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "esbuild": "^0.25.2",
+    "pg-mem": "^3.0.5",
+    "typescript": "^5.8.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

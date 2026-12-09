@@ -1,0 +1,299 @@
+import React, { useEffect, useState } from 'react';
+import { en } from '@shared/i18n/en';
+import { useAuth } from '../context/AuthContext.tsx';
+import { useTree } from '../context/TreeContext.tsx';
+import { FamilyAssistantWidget } from './FamilyAssistantWidget.tsx';
+
+export type NavTab = 'tree' | 'people' | 'stories' | 'discover' | 'activity' | 'settings';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+export function Layout({
+  activeTab,
+  onTabChange,
+  onOpenNewTree,
+  children,
+}: {
+  activeTab: NavTab;
+  onTabChange: (tab: NavTab) => void;
+  onOpenNewTree: () => void;
+  children: React.ReactNode;
+}) {
+  const { user, logout } = useAuth();
+  const {
+    trees,
+    activeTree,
+    selectTree,
+    isOnline,
+    syncState,
+    pendingOps,
+    conflicts,
+    contributions,
+    availableUpdate,
+    applyAppUpdate,
+    syncNow,
+    lastUndo,
+    runUndo,
+  } = useTree();
+
+  // Categorized collapsible sidebar groups
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    explore: true,
+    preserve: true,
+    collaborate: true,
+    manage: true,
+  });
+
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  const toggleGroup = (key: string) => setOpenGroups((g) => ({ ...g, [key]: !g[key] }));
+
+  const pendingSuggestions = contributions.filter((c) => c.status === 'pending').length;
+
+  const syncClass =
+    syncState === 'conflict' ? 'danger' : syncState === 'synchronized' && isOnline ? 'ok' : 'warn';
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar" aria-label="Primary navigation">
+        <div className="brand-header">
+          <div className="brand-mark" aria-hidden="true">KW</div>
+          <div>
+            <div className="brand-title">{en.appName}</div>
+            <div className="brand-sub">{user?.displayName}</div>
+          </div>
+        </div>
+
+        <div className="field-group" style={{ marginBottom: 4 }}>
+          <label htmlFor="tree-switcher">Active Family Tree</label>
+          <select
+            id="tree-switcher"
+            className="select"
+            value={activeTree?.id || ''}
+            onChange={(e) => selectTree(e.target.value)}
+            aria-label="Select active family tree"
+          >
+            {trees.length === 0 && <option value="">No trees yet</option>}
+            {trees.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name} ({t.role})
+              </option>
+            ))}
+          </select>
+          <button type="button" className="btn btn-sm" onClick={onOpenNewTree} style={{ marginTop: 4 }}>
+            + New Family Tree
+          </button>
+        </div>
+
+        {/* Group 1: Explore */}
+        <div className="nav-group">
+          <button
+            type="button"
+            className="nav-group-toggle"
+            aria-expanded={openGroups.explore}
+            onClick={() => toggleGroup('explore')}
+          >
+            <span>{en.nav.groupExplore}</span>
+            <span aria-hidden="true">{openGroups.explore ? '▾' : '▸'}</span>
+          </button>
+          {openGroups.explore && (
+            <div>
+              <button
+                type="button"
+                className={`nav-item ${activeTab === 'tree' ? 'active' : ''}`}
+                onClick={() => onTabChange('tree')}
+              >
+                <span>{en.nav.tree}</span>
+              </button>
+              <button
+                type="button"
+                className={`nav-item ${activeTab === 'people' ? 'active' : ''}`}
+                onClick={() => onTabChange('people')}
+              >
+                <span>{en.nav.people}</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Group 2: Preserve */}
+        <div className="nav-group">
+          <button
+            type="button"
+            className="nav-group-toggle"
+            aria-expanded={openGroups.preserve}
+            onClick={() => toggleGroup('preserve')}
+          >
+            <span>{en.nav.groupPreserve}</span>
+            <span aria-hidden="true">{openGroups.preserve ? '▾' : '▸'}</span>
+          </button>
+          {openGroups.preserve && (
+            <div>
+              <button
+                type="button"
+                className={`nav-item ${activeTab === 'stories' ? 'active' : ''}`}
+                onClick={() => onTabChange('stories')}
+              >
+                <span>{en.nav.stories}</span>
+              </button>
+              <button
+                type="button"
+                className={`nav-item ${activeTab === 'discover' ? 'active' : ''}`}
+                onClick={() => onTabChange('discover')}
+              >
+                <span>{en.nav.discover}</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Group 3: Collaborate */}
+        <div className="nav-group">
+          <button
+            type="button"
+            className="nav-group-toggle"
+            aria-expanded={openGroups.collaborate}
+            onClick={() => toggleGroup('collaborate')}
+          >
+            <span>{en.nav.groupCollaborate}</span>
+            <span aria-hidden="true">{openGroups.collaborate ? '▾' : '▸'}</span>
+          </button>
+          {openGroups.collaborate && (
+            <div>
+              <button
+                type="button"
+                className={`nav-item ${activeTab === 'activity' ? 'active' : ''}`}
+                onClick={() => onTabChange('activity')}
+              >
+                <span>{en.nav.activity}</span>
+                {(pendingSuggestions > 0 || conflicts.length > 0) && (
+                  <span className="badge badge-accent">{pendingSuggestions + conflicts.length}</span>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Group 4: Administration */}
+        <div className="nav-group" style={{ borderBottom: 'none' }}>
+          <button
+            type="button"
+            className="nav-group-toggle"
+            aria-expanded={openGroups.manage}
+            onClick={() => toggleGroup('manage')}
+          >
+            <span>{en.nav.groupManage}</span>
+            <span aria-hidden="true">{openGroups.manage ? '▾' : '▸'}</span>
+          </button>
+          {openGroups.manage && (
+            <div>
+              <button
+                type="button"
+                className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
+                onClick={() => onTabChange('settings')}
+              >
+                <span>{en.nav.settings}</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {installPrompt && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={async () => {
+                await installPrompt.prompt();
+                setInstallPrompt(null);
+              }}
+            >
+              Install App (PWA)
+            </button>
+          )}
+          <button type="button" className="btn btn-sm" onClick={() => void logout()}>
+            Sign out
+          </button>
+        </div>
+      </aside>
+
+      <div className="main-area">
+        <header className="topbar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: '1.05rem' }}>{activeTree ? activeTree.name : 'Welcome to KinWeave'}</strong>
+            {activeTree?.role && <span className="badge badge-primary">Role: {activeTree.role}</span>}
+            {activeTree && <span className="badge">Private Tree</span>}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {lastUndo && (
+              <button type="button" className="btn btn-sm btn-accent" onClick={() => void runUndo()}>
+                Undo: {lastUndo.label}
+              </button>
+            )}
+            <span className={`status-pill ${syncClass}`} role="status" aria-live="polite">
+              {!isOnline ? en.sync.offline : en.sync[syncState]}
+              {pendingOps.length > 0 ? ` (${pendingOps.length})` : ''}
+            </span>
+            {(pendingOps.length > 0 || conflicts.length > 0) && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => (conflicts.length > 0 ? onTabChange('activity') : void syncNow())}
+              >
+                {conflicts.length > 0 ? `Resolve ${conflicts.length} Conflict(s)` : 'Sync Now'}
+              </button>
+            )}
+          </div>
+        </header>
+
+        <main className="content-body" id="main-content">
+          {availableUpdate && (
+            <div
+              className="banner banner-success"
+              role="status"
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}
+            >
+              <span>
+                <strong>App Update Ready (v{availableUpdate.version}):</strong> {availableUpdate.notes} — no need to reinstall.
+              </span>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => void applyAppUpdate()}>
+                Update Now
+              </button>
+            </div>
+          )}
+          {children}
+        </main>
+      </div>
+
+      {/* Mobile bottom navigation */}
+      <nav className="mobile-nav" aria-label="Mobile navigation">
+        {(['tree', 'people', 'stories', 'discover', 'activity', 'settings'] as NavTab[]).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            className={activeTab === tab ? 'active' : ''}
+            onClick={() => onTabChange(tab)}
+          >
+            <span>{tab.charAt(0).toUpperCase() + tab.slice(1)}</span>
+          </button>
+        ))}
+      </nav>
+
+      {/* Offline-capable Family History AI Assistant */}
+      <FamilyAssistantWidget />
+    </div>
+  );
+}
