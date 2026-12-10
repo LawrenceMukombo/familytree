@@ -10,6 +10,7 @@ import { StoriesMediaView } from './views/StoriesMediaView.tsx';
 import { DiscoverView } from './views/DiscoverView.tsx';
 import { ActivityView } from './views/ActivityView.tsx';
 import { SettingsView } from './views/SettingsView.tsx';
+import { AdminUsersView } from './views/AdminUsersView.tsx';
 import { apiRequest } from './api/client.ts';
 
 function NewTreeModal({ onClose }: { onClose: () => void }) {
@@ -97,7 +98,7 @@ function AuthenticatedApp() {
   const { user, loading } = useAuth();
   const [activeTab, setActiveTab] = useState<NavTab>(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
-    if (t && ['tree', 'people', 'stories', 'discover', 'activity', 'settings'].includes(t)) {
+    if (t && ['tree', 'people', 'stories', 'discover', 'activity', 'settings', 'users'].includes(t)) {
       return t as NavTab;
     }
     return 'tree';
@@ -129,6 +130,7 @@ function AuthenticatedApp() {
         {activeTab === 'discover' && <DiscoverView onNavigate={setActiveTab} />}
         {activeTab === 'activity' && <ActivityView />}
         {activeTab === 'settings' && <SettingsView />}
+        {activeTab === 'users' && <AdminUsersView />}
       </Layout>
       {newTreeOpen && <NewTreeModal onClose={() => setNewTreeOpen(false)} />}
     </TreeProvider>

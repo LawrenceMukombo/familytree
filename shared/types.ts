@@ -77,8 +77,37 @@ export interface User {
   locale: string;
   gamificationEnabled: boolean;
   isYouthAccount: boolean;
+  isSystemAdmin?: boolean;
+  status?: 'active' | 'disabled';
   notificationPrefs?: NotificationPreferences;
   createdAt: string;
+}
+
+export interface AdminUserTreeMembership {
+  treeId: string;
+  treeName: string;
+  role: TreeRole;
+  status: string;
+}
+
+export interface AdminUserRecord {
+  id: string;
+  email: string;
+  displayName: string;
+  isYouthAccount: boolean;
+  isSystemAdmin: boolean;
+  status: 'active' | 'disabled';
+  activeSessions: number;
+  createdAt: string;
+  memberships: AdminUserTreeMembership[];
+}
+
+export interface AdminTreeOption {
+  id: string;
+  name: string;
+  ownerId: string;
+  memberCount: number;
+  personCount: number;
 }
 
 export type ContactVisibility = 'private' | 'specific_members' | 'tree_members' | 'public';

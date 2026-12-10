@@ -13,6 +13,7 @@ import treeRoutes from './routes/trees.ts';
 import treeDataRoutes from './routes/treeData.ts';
 import mediaRoutes from './routes/media.ts';
 import collabRoutes from './routes/collab.ts';
+import adminRoutes from './routes/admin.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -138,6 +139,7 @@ export function createApp() {
 
   // API routes
   app.use('/api/auth', authRoutes);
+  app.use('/api/admin', adminRoutes);
   app.use('/api/trees', treeRoutes);
   app.use('/api/trees/:treeId', treeDataRoutes);
   app.use('/api/trees/:treeId', mediaRoutes);

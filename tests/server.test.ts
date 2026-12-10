@@ -478,4 +478,61 @@ test('end-to-end family tree workflow: auth, RBAC, relationships, custom fields,
     body: { confirm: 'DELETE_TREE' },
   });
   assert.equal(coAdminDeleteBlocked.status, 403);
+
+  // 22. System Admin User Management (RBAC, list all users, create user, reset password, disable/re-enable)
+  const nonAdminList = await req('/api/admin/users', { token: contribToken });
+  assert.equal(nonAdminList.status, 403);
+
+  const adminList = await req('/api/admin/users', { token: ownerToken });
+  assert.equal(adminList.status, 200);
+  const listedUsers = (adminList.json.data as { users: Array<{ email: string; isSystemAdmin: boolean }> }).users;
+  assert.ok(listedUsers.length >= 2);
+  assert.equal(listedUsers.find((u) => u.email === 'owner@family.test')?.isSystemAdmin, true);
+
+  const adminCreateUser = await req('/api/admin/users', {
+    method: 'POST',
+    token: ownerToken,
+    body: {
+      displayName: 'Elder Uncle',
+      email: 'uncle@family.test',
+      password: 'TempPassword123!',
+      treeId,
+      treeRole: 'editor',
+    },
+  });
+  assert.equal(adminCreateUser.status, 201);
+  const uncleId = (adminCreateUser.json.data as { userId: string }).userId;
+
+  const resetPw = await req(`/api/admin/users/${uncleId}/reset-password`, {
+    method: 'POST',
+    token: ownerToken,
+    body: { newPassword: 'NewSecurePassword456!' },
+  });
+  assert.equal(resetPw.status, 200);
+
+  const uncleLogin = await req('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'uncle@family.test', password: 'NewSecurePassword456!' },
+  });
+  assert.equal(uncleLogin.status, 200);
+
+  const disableUncle = await req(`/api/admin/users/${uncleId}`, {
+    method: 'PATCH',
+    token: ownerToken,
+    body: { status: 'disabled' },
+  });
+  assert.equal(disableUncle.status, 200);
+
+  const blockedLogin = await req('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'uncle@family.test', password: 'NewSecurePassword456!' },
+  });
+  assert.equal(blockedLogin.status, 403);
+
+  const reenableUncle = await req(`/api/admin/users/${uncleId}`, {
+    method: 'PATCH',
+    token: ownerToken,
+    body: { status: 'active' },
+  });
+  assert.equal(reenableUncle.status, 200);
 });

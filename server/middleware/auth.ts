@@ -57,13 +57,15 @@ export async function requireAuth(
       locale: string;
       gamification_enabled: boolean;
       is_youth_account: boolean;
+      is_system_admin?: boolean;
+      status?: string | null;
       notification_prefs?: Record<string, boolean> | null;
       created_at: string;
       deleted_at: string | null;
     }>(
       `SELECT s.id AS session_id, s.expires_at, s.revoked_at,
               u.id, u.email, u.display_name, u.locale, u.gamification_enabled,
-              u.is_youth_account, u.notification_prefs, u.created_at, u.deleted_at
+              u.is_youth_account, u.is_system_admin, u.status, u.notification_prefs, u.created_at, u.deleted_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = $1`,
@@ -80,6 +82,15 @@ export async function requireAuth(
       return;
     }
 
+    if (row.status === 'disabled') {
+      res.status(403).json({
+        success: false,
+        message: 'This account has been disabled by the administrator.',
+        code: 'ACCOUNT_DISABLED',
+      });
+      return;
+    }
+
     await db.query('UPDATE sessions SET last_active_at = NOW() WHERE id = $1', [row.session_id]);
 
     req.sessionId = row.session_id;
@@ -90,6 +101,8 @@ export async function requireAuth(
       locale: row.locale,
       gamificationEnabled: row.gamification_enabled,
       isYouthAccount: row.is_youth_account,
+      isSystemAdmin: Boolean(row.is_system_admin),
+      status: row.status === 'disabled' ? 'disabled' : 'active',
       notificationPrefs: {
         invitations: row.notification_prefs?.invitations ?? true,
         approvals: row.notification_prefs?.approvals ?? true,
@@ -107,4 +120,20 @@ export async function requireAuth(
       code: 'AUTH_ERROR',
     });
   }
+}
+
+export function requireSystemAdmin(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): void {
+  if (!req.user?.isSystemAdmin) {
+    res.status(403).json({
+      success: false,
+      message: 'System Administrator privileges are required for this action.',
+      code: 'ADMIN_REQUIRED',
+    });
+    return;
+  }
+  next();
 }

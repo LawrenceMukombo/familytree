@@ -9,7 +9,7 @@ import { recordAuditEvent } from '../services/auditService.ts';
 const router = Router();
 const authLimiter = createRateLimiter(30, 15 * 60 * 1000);
 
-function hashPassword(password: string): string {
+export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
   return `${salt}:${derived}`;
@@ -85,12 +85,17 @@ router.post('/register', authLimiter, async (req, res) => {
       return;
     }
 
+    const adminCountRes = await db.query<{ cnt: string }>(
+      'SELECT COUNT(*)::text AS cnt FROM users WHERE is_system_admin = TRUE AND deleted_at IS NULL'
+    );
+    const isSystemAdmin = Number(adminCountRes.rows[0]?.cnt || 0) === 0;
+
     const userId = `usr_${crypto.randomUUID()}`;
     const passwordHash = hashPassword(password);
     await db.query(
-      `INSERT INTO users (id, email, password_hash, display_name, is_youth_account)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [userId, email, passwordHash, displayName, isYouthAccount]
+      `INSERT INTO users (id, email, password_hash, display_name, is_youth_account, is_system_admin, status)
+       VALUES ($1, $2, $3, $4, $5, $6, 'active')`,
+      [userId, email, passwordHash, displayName, isYouthAccount, isSystemAdmin]
     );
 
     const session = await createSession(userId, deviceLabel);
@@ -101,7 +106,7 @@ router.post('/register', authLimiter, async (req, res) => {
       action: 'account.register',
       entityType: 'user',
       entityId: userId,
-      metadata: { isYouthAccount },
+      metadata: { isYouthAccount, isSystemAdmin },
     });
 
     res.status(201).json({
@@ -116,6 +121,8 @@ router.post('/register', authLimiter, async (req, res) => {
           locale: 'en',
           gamificationEnabled: true,
           isYouthAccount,
+          isSystemAdmin,
+          status: 'active',
           createdAt: new Date().toISOString(),
         },
       },
@@ -140,6 +147,8 @@ router.post('/login', authLimiter, async (req, res) => {
       locale: string;
       gamification_enabled: boolean;
       is_youth_account: boolean;
+      is_system_admin?: boolean;
+      status?: string | null;
       created_at: string;
       deleted_at: string | null;
     }>('SELECT * FROM users WHERE email = $1', [email]);
@@ -154,6 +163,15 @@ router.post('/login', authLimiter, async (req, res) => {
           ? 'No account has been created on this server yet. Click "New here? Create an account" below to register.'
           : 'Invalid email or password.',
         code: 'INVALID_CREDENTIALS',
+      });
+      return;
+    }
+
+    if (user.status === 'disabled') {
+      res.status(403).json({
+        success: false,
+        message: 'This account has been disabled by the administrator. Please contact your family admin.',
+        code: 'ACCOUNT_DISABLED',
       });
       return;
     }
@@ -173,6 +191,8 @@ router.post('/login', authLimiter, async (req, res) => {
           locale: user.locale,
           gamificationEnabled: user.gamification_enabled,
           isYouthAccount: user.is_youth_account,
+          isSystemAdmin: Boolean(user.is_system_admin),
+          status: user.status === 'disabled' ? 'disabled' : 'active',
           createdAt: new Date(user.created_at).toISOString(),
         },
       },

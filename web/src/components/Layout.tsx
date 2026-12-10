@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { useTree } from '../context/TreeContext.tsx';
 import { FamilyAssistantWidget } from './FamilyAssistantWidget.tsx';
 
-export type NavTab = 'tree' | 'people' | 'stories' | 'discover' | 'activity' | 'settings';
+export type NavTab = 'tree' | 'people' | 'stories' | 'discover' | 'activity' | 'settings' | 'users';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -199,6 +199,16 @@ export function Layout({
           </button>
           {openGroups.manage && (
             <div>
+              {user?.isSystemAdmin && (
+                <button
+                  type="button"
+                  className={`nav-item ${activeTab === 'users' ? 'active' : ''}`}
+                  onClick={() => onTabChange('users')}
+                >
+                  <span>User Management</span>
+                  <span className="badge badge-primary">Admin</span>
+                </button>
+              )}
               <button
                 type="button"
                 className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
