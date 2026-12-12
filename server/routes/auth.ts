@@ -179,6 +179,14 @@ router.post('/login', authLimiter, async (req, res) => {
     const session = await createSession(user.id, deviceLabel);
     setSessionCookie(res, session.rawToken, session.expiresAt);
 
+    await recordAuditEvent({
+      actorId: user.id,
+      action: 'account.login',
+      entityType: 'user',
+      entityId: user.id,
+      metadata: { deviceLabel },
+    });
+
     res.json({
       success: true,
       message: 'Signed in successfully.',
@@ -208,6 +216,12 @@ router.post('/logout', requireAuth, async (req: AuthenticatedRequest, res) => {
     if (req.sessionId) {
       await db.query('UPDATE sessions SET revoked_at = NOW() WHERE id = $1', [req.sessionId]);
     }
+    await recordAuditEvent({
+      actorId: req.user!.id,
+      action: 'account.logout',
+      entityType: 'user',
+      entityId: req.user!.id,
+    });
     res.clearCookie('kw_session', { path: '/' });
     res.json({ success: true, message: 'Signed out successfully.' });
   } catch {

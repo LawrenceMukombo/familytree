@@ -19,6 +19,9 @@ export function ActivityView() {
 
   const [activeConflict, setActiveConflict] = useState<SyncConflict | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [auditActorFilter, setAuditActorFilter] = useState('');
+  const [auditActionFilter, setAuditActionFilter] = useState('');
+  const [auditSearch, setAuditSearch] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
 
   if (!activeTree) return <div className="card">Select or create a family tree first.</div>;
@@ -119,32 +122,97 @@ export function ActivityView() {
 
         {/* Audit History */}
         <section className="card">
-          <h2 style={{ marginTop: 0, fontSize: '1.15rem' }}>Audit &amp; Change History</h2>
-          {auditEvents.length === 0 ? (
-            <p className="help-text">No recorded events yet.</p>
-          ) : (
-            auditEvents.slice(0, 30).map((ev) => (
-              <div key={ev.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                <div>
-                  <strong>{ev.action}</strong> <span className="help-text">by {ev.actorName}</span>
-                  <div className="help-text">{ev.entityType} · {new Date(ev.createdAt).toLocaleString()}</div>
-                </div>
-                {role === 'owner' && ev.entityType === 'person' && ev.beforeState && (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={async () => {
-                      const res = await apiRequest(`/api/trees/${activeTree.id}/audit/${ev.id}/revert`, { method: 'POST' });
-                      setMsg(res.message);
-                      await refreshTreeData();
-                    }}
+          <h2 style={{ marginTop: 0, fontSize: '1.15rem' }}>Audit &amp; Change History ({auditEvents.length})</h2>
+          {auditEvents.length > 0 && (() => {
+            const actors = Array.from(new Set(auditEvents.map((e) => e.actorName).filter(Boolean))).sort();
+            const filteredAudit = auditEvents.filter((ev) => {
+              if (auditActorFilter && ev.actorName !== auditActorFilter) return false;
+              if (auditActionFilter && !ev.action.toLowerCase().includes(auditActionFilter)) return false;
+              if (auditSearch.trim()) {
+                const q = auditSearch.trim().toLowerCase();
+                const hay = `${ev.actorName} ${ev.action} ${ev.entityType} ${JSON.stringify(ev.afterState || {})} ${JSON.stringify(ev.metadata || {})}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+              }
+              return true;
+            });
+            return (
+              <>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+                  <select
+                    className="select"
+                    style={{ width: 'auto', minHeight: 32 }}
+                    aria-label="Filter audit log by member"
+                    value={auditActorFilter}
+                    onChange={(e) => setAuditActorFilter(e.target.value)}
                   >
-                    Revert
-                  </button>
+                    <option value="">All Members</option>
+                    {actors.map((name) => (
+                      <option key={name} value={name}>{name}</option>
+                    ))}
+                  </select>
+                  <select
+                    className="select"
+                    style={{ width: 'auto', minHeight: 32 }}
+                    aria-label="Filter audit log by action"
+                    value={auditActionFilter}
+                    onChange={(e) => setAuditActionFilter(e.target.value)}
+                  >
+                    <option value="">All Actions</option>
+                    <option value="person.">People</option>
+                    <option value="relationship.">Relationships</option>
+                    <option value="story.">Stories</option>
+                    <option value="media.">Photos / Media</option>
+                    <option value="member">Members &amp; Invites</option>
+                    <option value="tree.">Tree &amp; Backups</option>
+                  </select>
+                  <input
+                    className="input"
+                    style={{ flex: '1 1 150px', minHeight: 32 }}
+                    placeholder="Search audit details…"
+                    value={auditSearch}
+                    onChange={(e) => setAuditSearch(e.target.value)}
+                  />
+                </div>
+                {filteredAudit.length === 0 ? (
+                  <p className="help-text">No matching audit entries.</p>
+                ) : (
+                  filteredAudit.slice(0, 60).map((ev) => (
+                    <div key={ev.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
+                        <div>
+                          <span className="badge badge-primary" style={{ marginRight: 6 }}>{ev.action}</span>
+                          <strong>{ev.actorName}</strong>
+                          <div className="help-text">{ev.entityType} · {new Date(ev.createdAt).toLocaleString()}</div>
+                        </div>
+                        {role === 'owner' && ev.entityType === 'person' && ev.beforeState && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={async () => {
+                              const res = await apiRequest(`/api/trees/${activeTree.id}/audit/${ev.id}/revert`, { method: 'POST' });
+                              setMsg(res.message);
+                              await refreshTreeData();
+                            }}
+                          >
+                            Revert
+                          </button>
+                        )}
+                      </div>
+                      {(ev.beforeState || ev.afterState || (ev.metadata && Object.keys(ev.metadata).length > 0)) && (
+                        <details style={{ marginTop: 4, fontSize: '0.78rem' }}>
+                          <summary style={{ cursor: 'pointer', color: 'var(--text-muted)' }}>View recorded change details</summary>
+                          <pre style={{ overflowX: 'auto', background: 'var(--surface-alt)', padding: 6, borderRadius: 6, margin: '4px 0 0 0' }}>
+                            {JSON.stringify({ before: ev.beforeState, after: ev.afterState, metadata: ev.metadata }, null, 2)}
+                          </pre>
+                        </details>
+                      )}
+                    </div>
+                  ))
                 )}
-              </div>
-            ))
-          )}
+              </>
+            );
+          })()}
+          {auditEvents.length === 0 && <p className="help-text">No recorded events yet.</p>}
         </section>
       </div>
 

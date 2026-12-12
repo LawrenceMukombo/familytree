@@ -460,4 +460,146 @@ router.delete('/users/:userId/trees/:treeId', async (req: AuthenticatedRequest, 
   }
 });
 
+// ==================== GLOBAL AUDIT LOG / TRAIL (ALL USERS & ACTIONS) ====================
+
+function csvEscape(v: unknown): string {
+  const s = String(v ?? '');
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+async function queryGlobalAudit(filters: {
+  userId?: string;
+  treeId?: string;
+  action?: string;
+  q?: string;
+  limit?: number;
+}) {
+  const db = await getDb();
+  const limit = Math.min(Math.max(Number(filters.limit || 250), 1), 1000);
+  const res = await db.query<{
+    id: string;
+    tree_id: string | null;
+    tree_name: string | null;
+    actor_id: string;
+    actor_name: string | null;
+    actor_email: string | null;
+    action: string;
+    entity_type: string;
+    entity_id: string;
+    before_state: Record<string, unknown> | null;
+    after_state: Record<string, unknown> | null;
+    metadata: Record<string, unknown> | null;
+    created_at: string;
+  }>(
+    `SELECT a.id, a.tree_id, t.name AS tree_name, a.actor_id,
+            u.display_name AS actor_name, u.email AS actor_email,
+            a.action, a.entity_type, a.entity_id,
+            a.before_state, a.after_state, a.metadata, a.created_at
+     FROM audit_events a
+     LEFT JOIN users u ON u.id = a.actor_id
+     LEFT JOIN family_trees t ON t.id = a.tree_id
+     ORDER BY a.created_at DESC
+     LIMIT $1`,
+    [limit]
+  );
+
+  let rows = res.rows.map((r) => ({
+    id: r.id,
+    treeId: r.tree_id,
+    treeName: r.tree_name || null,
+    actorId: r.actor_id,
+    actorName: r.actor_name || 'User',
+    actorEmail: r.actor_email || '',
+    action: r.action,
+    entityType: r.entity_type,
+    entityId: r.entity_id,
+    beforeState: r.before_state,
+    afterState: r.after_state,
+    metadata: r.metadata,
+    createdAt: new Date(r.created_at).toISOString(),
+  }));
+
+  if (filters.userId) {
+    rows = rows.filter((r) => r.actorId === filters.userId || r.entityId === filters.userId);
+  }
+  if (filters.treeId) {
+    rows = rows.filter((r) => r.treeId === filters.treeId);
+  }
+  if (filters.action) {
+    const act = filters.action.toLowerCase();
+    rows = rows.filter((r) => r.action.toLowerCase().includes(act));
+  }
+  if (filters.q) {
+    const q = filters.q.toLowerCase();
+    rows = rows.filter(
+      (r) =>
+        r.actorName.toLowerCase().includes(q) ||
+        r.actorEmail.toLowerCase().includes(q) ||
+        r.action.toLowerCase().includes(q) ||
+        r.entityType.toLowerCase().includes(q) ||
+        (r.treeName || '').toLowerCase().includes(q) ||
+        JSON.stringify(r.afterState || {}).toLowerCase().includes(q) ||
+        JSON.stringify(r.metadata || {}).toLowerCase().includes(q)
+    );
+  }
+
+  return rows;
+}
+
+router.get('/audit', async (req: AuthenticatedRequest, res) => {
+  try {
+    const events = await queryGlobalAudit({
+      userId: req.query.userId ? String(req.query.userId) : undefined,
+      treeId: req.query.treeId ? String(req.query.treeId) : undefined,
+      action: req.query.action ? String(req.query.action) : undefined,
+      q: req.query.q ? String(req.query.q) : undefined,
+      limit: req.query.limit ? Number(req.query.limit) : 250,
+    });
+    res.json({
+      success: true,
+      message: `Loaded ${events.length} audit event(s).`,
+      data: { events },
+    });
+  } catch {
+    res.status(500).json({ success: false, message: 'Unable to load global audit trail.', code: 'ADMIN_AUDIT_ERROR' });
+  }
+});
+
+router.get('/audit/export/csv', async (req: AuthenticatedRequest, res) => {
+  try {
+    const events = await queryGlobalAudit({
+      userId: req.query.userId ? String(req.query.userId) : undefined,
+      treeId: req.query.treeId ? String(req.query.treeId) : undefined,
+      action: req.query.action ? String(req.query.action) : undefined,
+      q: req.query.q ? String(req.query.q) : undefined,
+      limit: 1000,
+    });
+    const header = ['Timestamp', 'User', 'Email', 'Action', 'Entity Type', 'Entity ID', 'Family Tree', 'Before State', 'After State', 'Metadata'];
+    const lines = [header.map(csvEscape).join(',')];
+    for (const ev of events) {
+      lines.push(
+        [
+          ev.createdAt,
+          ev.actorName,
+          ev.actorEmail,
+          ev.action,
+          ev.entityType,
+          ev.entityId,
+          ev.treeName || 'System / Account',
+          ev.beforeState ? JSON.stringify(ev.beforeState) : '',
+          ev.afterState ? JSON.stringify(ev.afterState) : '',
+          ev.metadata ? JSON.stringify(ev.metadata) : '',
+        ]
+          .map(csvEscape)
+          .join(',')
+      );
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="kinweave-audit-trail.csv"');
+    res.send(lines.join('\n'));
+  } catch {
+    res.status(500).json({ success: false, message: 'Unable to export audit trail CSV.', code: 'ADMIN_AUDIT_EXPORT_ERROR' });
+  }
+});
+
 export default router;

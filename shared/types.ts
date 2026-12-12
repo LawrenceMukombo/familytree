@@ -111,6 +111,22 @@ export interface AdminTreeOption {
   personCount: number;
 }
 
+export interface AdminAuditEvent {
+  id: string;
+  treeId: string | null;
+  treeName: string | null;
+  actorId: string;
+  actorName: string;
+  actorEmail: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  beforeState: Record<string, unknown> | null;
+  afterState: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
+
 export type ContactVisibility = 'private' | 'specific_members' | 'tree_members' | 'public';
 
 export interface UserContactProfile {

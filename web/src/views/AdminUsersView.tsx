@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import type { AdminTreeOption, AdminUserRecord, TreeRole } from '@shared/types';
+import type { AdminAuditEvent, AdminTreeOption, AdminUserRecord, TreeRole } from '@shared/types';
 import { apiRequest } from '../api/client.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTree } from '../context/TreeContext.tsx';
@@ -29,10 +29,19 @@ export function AdminUsersView() {
 
   const [users, setUsers] = useState<AdminUserRecord[]>([]);
   const [trees, setTrees] = useState<AdminTreeOption[]>([]);
+  const [activeSubTab, setActiveSubTab] = useState<'users' | 'audit'>('users');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+
+  // Full Global Audit Trail state
+  const [auditEvents, setAuditEvents] = useState<AdminAuditEvent[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditUserId, setAuditUserId] = useState('');
+  const [auditTreeId, setAuditTreeId] = useState('');
+  const [auditAction, setAuditAction] = useState('');
+  const [auditQuery, setAuditQuery] = useState('');
 
   // Create user form
   const [showCreate, setShowCreate] = useState(false);
@@ -79,6 +88,35 @@ export function AdminUsersView() {
     void loadDirectory('');
   }, [loadDirectory]);
 
+  const loadGlobalAudit = useCallback(
+    async (overrides?: { userId?: string; treeId?: string; action?: string; q?: string }) => {
+      setAuditLoading(true);
+      const uId = overrides?.userId !== undefined ? overrides.userId : auditUserId;
+      const tId = overrides?.treeId !== undefined ? overrides.treeId : auditTreeId;
+      const act = overrides?.action !== undefined ? overrides.action : auditAction;
+      const q = overrides?.q !== undefined ? overrides.q : auditQuery;
+      const qs = new URLSearchParams();
+      if (uId) qs.set('userId', uId);
+      if (tId) qs.set('treeId', tId);
+      if (act) qs.set('action', act);
+      if (q.trim()) qs.set('q', q.trim());
+      const res = await apiRequest<{ events: AdminAuditEvent[] }>(`/api/admin/audit?${qs.toString()}`);
+      if (res.success && res.data) {
+        setAuditEvents(res.data.events);
+      } else {
+        setErr(res.message || 'Unable to load audit trail.');
+      }
+      setAuditLoading(false);
+    },
+    [auditUserId, auditTreeId, auditAction, auditQuery]
+  );
+
+  useEffect(() => {
+    if (activeSubTab === 'audit') {
+      void loadGlobalAudit();
+    }
+  }, [activeSubTab, loadGlobalAudit]);
+
   if (!currentUser?.isSystemAdmin) {
     return (
       <section className="card" style={{ maxWidth: 640, margin: '24px auto' }}>
@@ -104,12 +142,32 @@ export function AdminUsersView() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn-sm" onClick={() => void loadDirectory()}>
+          <button
+            type="button"
+            className={`btn btn-sm ${activeSubTab === 'users' ? 'btn-primary' : ''}`}
+            onClick={() => setActiveSubTab('users')}
+          >
+            Users ({users.length})
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${activeSubTab === 'audit' ? 'btn-primary' : ''}`}
+            onClick={() => setActiveSubTab('audit')}
+          >
+            Full Audit Trail
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => (activeSubTab === 'users' ? void loadDirectory() : void loadGlobalAudit())}
+          >
             Refresh
           </button>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowCreate((v) => !v)}>
-            {showCreate ? 'Close New User Form' : '+ Create New User'}
-          </button>
+          {activeSubTab === 'users' && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowCreate((v) => !v)}>
+              {showCreate ? 'Close New User Form' : '+ Create New User'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -244,7 +302,179 @@ export function AdminUsersView() {
         </section>
       )}
 
+      {/* Full System Audit Trail Tab */}
+      {activeSubTab === 'audit' && (
+        <section className="card" style={{ marginBottom: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: '1.2rem' }}>Full System Audit Trail ({auditEvents.length})</h2>
+              <p className="help-text" style={{ margin: '2px 0 0 0' }}>
+                Complete immutable log of logins, registrations, edits, deletions, invites, exports, and admin actions across all users and trees.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={async () => {
+                const qs = new URLSearchParams();
+                if (auditUserId) qs.set('userId', auditUserId);
+                if (auditTreeId) qs.set('treeId', auditTreeId);
+                if (auditAction) qs.set('action', auditAction);
+                if (auditQuery.trim()) qs.set('q', auditQuery.trim());
+                const res = await apiRequest<string>(`/api/admin/audit/export/csv?${qs.toString()}`);
+                if (res.success && typeof res.data === 'string') {
+                  const blob = new Blob([res.data], { type: 'text/csv;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = 'kinweave-audit-trail.csv';
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  setMsg('Audit trail CSV downloaded.');
+                }
+              }}
+            >
+              Export Audit CSV
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+            <select
+              className="select"
+              style={{ width: 'auto', minWidth: 180 }}
+              aria-label="Filter by user"
+              value={auditUserId}
+              onChange={(e) => {
+                setAuditUserId(e.target.value);
+                void loadGlobalAudit({ userId: e.target.value });
+              }}
+            >
+              <option value="">All Users</option>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.displayName} ({u.email})
+                </option>
+              ))}
+            </select>
+            <select
+              className="select"
+              style={{ width: 'auto', minWidth: 170 }}
+              aria-label="Filter by family tree"
+              value={auditTreeId}
+              onChange={(e) => {
+                setAuditTreeId(e.target.value);
+                void loadGlobalAudit({ treeId: e.target.value });
+              }}
+            >
+              <option value="">All Family Trees</option>
+              {trees.map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+            <select
+              className="select"
+              style={{ width: 'auto', minWidth: 165 }}
+              aria-label="Filter by action category"
+              value={auditAction}
+              onChange={(e) => {
+                setAuditAction(e.target.value);
+                void loadGlobalAudit({ action: e.target.value });
+              }}
+            >
+              <option value="">All Action Types</option>
+              <option value="account.">Account / Logins</option>
+              <option value="admin.">Admin Actions</option>
+              <option value="person.">People Changes</option>
+              <option value="relationship.">Relationships</option>
+              <option value="media.">Photos / Media</option>
+              <option value="story.">Stories</option>
+              <option value="invitation.">Invitations</option>
+              <option value="tree.">Trees / Exports / Backups</option>
+            </select>
+            <input
+              className="input"
+              style={{ flex: '1 1 200px' }}
+              placeholder="Search user, action, or details…"
+              value={auditQuery}
+              onChange={(e) => setAuditQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void loadGlobalAudit({ q: auditQuery });
+              }}
+            />
+            <button type="button" className="btn btn-sm" onClick={() => void loadGlobalAudit()}>
+              Apply
+            </button>
+            {(auditUserId || auditTreeId || auditAction || auditQuery) && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setAuditUserId('');
+                  setAuditTreeId('');
+                  setAuditAction('');
+                  setAuditQuery('');
+                  void loadGlobalAudit({ userId: '', treeId: '', action: '', q: '' });
+                }}
+              >
+                Clear Filters
+              </button>
+            )}
+          </div>
+
+          {auditLoading ? (
+            <p className="help-text">Loading audit trail…</p>
+          ) : auditEvents.length === 0 ? (
+            <p className="help-text">No audit events match the selected filters.</p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Timestamp</th>
+                    <th>User</th>
+                    <th>Action</th>
+                    <th>Scope / Tree</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {auditEvents.map((ev) => (
+                    <tr key={ev.id}>
+                      <td style={{ whiteSpace: 'nowrap', fontSize: '0.84rem' }}>
+                        {new Date(ev.createdAt).toLocaleString()}
+                      </td>
+                      <td>
+                        <strong>{ev.actorName}</strong>
+                        {ev.actorEmail && <div className="help-text">{ev.actorEmail}</div>}
+                      </td>
+                      <td>
+                        <span className="badge badge-primary">{ev.action}</span>
+                        <div className="help-text">{ev.entityType}</div>
+                      </td>
+                      <td>{ev.treeName || <span className="help-text">Account / System</span>}</td>
+                      <td style={{ maxWidth: 320 }}>
+                        {(ev.beforeState || ev.afterState || (ev.metadata && Object.keys(ev.metadata).length > 0)) ? (
+                          <details style={{ fontSize: '0.78rem' }}>
+                            <summary style={{ cursor: 'pointer', color: 'var(--primary)' }}>Inspect details</summary>
+                            <pre style={{ overflowX: 'auto', background: 'var(--surface-alt)', padding: 6, borderRadius: 6, margin: '4px 0 0 0' }}>
+                              {JSON.stringify({ before: ev.beforeState, after: ev.afterState, metadata: ev.metadata }, null, 2)}
+                            </pre>
+                          </details>
+                        ) : (
+                          <span className="help-text">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Search & Users Table */}
+      {activeSubTab === 'users' && (
       <section className="card">
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
           <input
@@ -409,6 +639,17 @@ export function AdminUsersView() {
                             type="button"
                             className="btn btn-sm"
                             onClick={() => {
+                              setAuditUserId(u.id);
+                              setActiveSubTab('audit');
+                              void loadGlobalAudit({ userId: u.id });
+                            }}
+                          >
+                            Audit Trail
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => {
                               setEditingUser(u);
                               setEditName(u.displayName);
                               setEditEmail(u.email);
@@ -486,6 +727,7 @@ export function AdminUsersView() {
           </div>
         )}
       </section>
+      )}
 
       {/* Edit User Modal */}
       {editingUser && (

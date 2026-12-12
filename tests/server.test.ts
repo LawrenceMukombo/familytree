@@ -661,4 +661,20 @@ test('end-to-end family tree workflow: auth, RBAC, relationships, custom fields,
         ((r.personAId === ch1Id && r.personBId === ch2Id) || (r.personAId === ch2Id && r.personBId === ch1Id))
     )
   );
+
+  // 26. Global System Admin Audit Trail (RBAC, per-user filter, and CSV export)
+  const nonAdminAudit = await req('/api/admin/audit', { token: contribToken });
+  assert.equal(nonAdminAudit.status, 403);
+
+  const adminAudit = await req('/api/admin/audit?action=account.', { token: ownerToken });
+  assert.equal(adminAudit.status, 200);
+  const auditRows = (adminAudit.json.data as { events: Array<{ action: string }> }).events;
+  assert.ok(auditRows.some((e) => e.action === 'account.login' || e.action === 'account.register'));
+
+  const auditCsv = await fetch(`${baseUrl}/api/admin/audit/export/csv`, {
+    headers: { Authorization: `Bearer ${ownerToken}` },
+  });
+  assert.equal(auditCsv.status, 200);
+  const auditCsvText = await auditCsv.text();
+  assert.ok(auditCsvText.includes('Timestamp,User,Email,Action'));
 });
