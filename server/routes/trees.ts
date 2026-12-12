@@ -312,7 +312,13 @@ router.post('/import/json', requireAuth, async (req: AuthenticatedRequest, res) 
     res.status(201).json({
       success: true,
       message: `Imported "${treeName}" with ${personIdMap.size} people, ${relCount} relationship(s), and ${storyCount} story(ies).`,
-      data: { treeId: newTreeId, personCount: personIdMap.size, relationshipCount: relCount, storyCount },
+      data: {
+        treeId: newTreeId,
+        personCount: personIdMap.size,
+        relationshipCount: relCount,
+        storyCount,
+        personIdMap: Object.fromEntries(personIdMap),
+      },
     });
   } catch {
     res.status(500).json({ success: false, message: 'Unable to import KinWeave JSON file.', code: 'IMPORT_JSON_ERROR' });
