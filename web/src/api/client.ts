@@ -1,6 +1,7 @@
 import type { ApiResponse } from '@shared/types';
 import { idbGet, idbSet } from '../offline/db.ts';
 import { handleLocalApiRequest } from '../offline/localBackend.ts';
+import { optimizeImageForUpload } from '../utils/imageCompress.ts';
 
 declare global {
   interface Window {
@@ -138,7 +139,19 @@ export async function apiRequest<T>(
 }
 
 /**
- * Resumable chunked media upload helper with pause/resume & progress callback.
+ * Builds an authenticated URL for <img> tags so media loads cleanly across Web, Windows Electron, and Android APK.
+ */
+export function resolveMediaUrl(path: string): string {
+  const full = resolveApiUrl(path);
+  const token = memoryAuthToken || (typeof localStorage !== 'undefined' ? localStorage.getItem('kw_auth_token') : null);
+  if (!token) return full;
+  const sep = full.includes('?') ? '&' : '?';
+  return `${full}${sep}token=${encodeURIComponent(token)}`;
+}
+
+/**
+ * Resumable chunked media upload helper with automatic high-quality image optimization,
+ * pause/resume & progress callback.
  */
 export async function uploadMediaResumable(params: {
   treeId: string;
@@ -150,12 +163,18 @@ export async function uploadMediaResumable(params: {
 }): Promise<ApiResponse<unknown>> {
   const CHUNK_SIZE = 256 * 1024;
 
+  // Automatically optimize large images while preserving crisp print quality
+  const opt = await optimizeImageForUpload(params.file, {
+    isProfilePhoto: Boolean(params.metadata?.isProfilePhoto),
+  });
+  const uploadFile = opt.file;
+
   const init = await apiRequest<{ uploadId: string }>(`/api/trees/${params.treeId}/media/init`, {
     method: 'POST',
     body: {
-      fileName: params.file.name,
-      mimeType: params.file.type || 'application/octet-stream',
-      totalBytes: params.file.size,
+      fileName: uploadFile.name,
+      mimeType: uploadFile.type || 'application/octet-stream',
+      totalBytes: uploadFile.size,
       ...params.metadata,
     },
   });
@@ -165,7 +184,7 @@ export async function uploadMediaResumable(params: {
   }
 
   const uploadId = init.data.uploadId;
-  const buffer = new Uint8Array(await params.file.arrayBuffer());
+  const buffer = new Uint8Array(await uploadFile.arrayBuffer());
   let offset = 0;
 
   while (offset < buffer.length) {
@@ -197,6 +216,15 @@ export async function uploadMediaResumable(params: {
   const done = await apiRequest(`/api/trees/${params.treeId}/media/complete/${uploadId}`, {
     method: 'POST',
   });
-  if (done.success) params.onProgress(100);
+  if (done.success) {
+    params.onProgress(100);
+    if (opt.wasOptimized && opt.savedPercent > 0) {
+      const kbAfter = Math.max(1, Math.round(opt.optimizedBytes / 1024));
+      return {
+        ...done,
+        message: `${done.message} Optimized to ${kbAfter} KB (${opt.savedPercent}% smaller, high quality preserved).`,
+      };
+    }
+  }
   return done;
 }

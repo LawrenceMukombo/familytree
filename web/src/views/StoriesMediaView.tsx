@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import type { RecordVisibility } from '@shared/types';
 import { en } from '@shared/i18n/en';
-import { apiRequest, resolveApiUrl, uploadMediaResumable } from '../api/client.ts';
+import { apiRequest, resolveMediaUrl, uploadMediaResumable } from '../api/client.ts';
 import { useTree } from '../context/TreeContext.tsx';
 import { useA11y } from '../context/A11yContext.tsx';
 
@@ -481,7 +481,7 @@ export function StoriesMediaView() {
                   <figure key={m.id} style={{ margin: 0, border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
                     {m.mimeType.startsWith('image/') ? (
                       <img
-                        src={resolveApiUrl(`/api/trees/${activeTree.id}/media/${m.id}/content`)}
+                        src={resolveMediaUrl(`/api/trees/${activeTree.id}/media/${m.id}/content`)}
                         alt={m.caption || m.fileName}
                         style={{ width: '100%', height: 140, objectFit: 'cover', display: 'block', transform: `rotate(${m.rotationDeg}deg)` }}
                       />

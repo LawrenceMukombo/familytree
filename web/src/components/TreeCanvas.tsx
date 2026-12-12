@@ -10,7 +10,7 @@ import {
   type TreeLayoutMode,
 } from '@shared/treeLayout';
 import { getPersonalLayout, savePersonalLayout } from '../offline/db.ts';
-import { resolveApiUrl } from '../api/client.ts';
+import { resolveMediaUrl } from '../api/client.ts';
 
 interface Point {
   x: number;
@@ -953,7 +953,7 @@ export function TreeCanvas({
                 {person.profilePhotoId && (
                   <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}>
                     <img
-                      src={resolveApiUrl(`/api/trees/${treeId}/media/${person.profilePhotoId}/content`)}
+                      src={resolveMediaUrl(`/api/trees/${treeId}/media/${person.profilePhotoId}/content`)}
                       alt={person.displayName}
                       style={{
                         width: 112,

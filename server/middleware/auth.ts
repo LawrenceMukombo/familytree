@@ -22,8 +22,11 @@ export function extractSessionToken(req: Request): string | null {
   if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
     return authHeader.slice(7).trim();
   }
-  // EventSource (SSE) on cross-origin native clients passes session token via query on /sync/stream only
-  if (req.path.endsWith('/sync/stream') && typeof req.query.token === 'string' && req.query.token.length > 0) {
+  // EventSource (SSE) and authorized <img> media streams pass session token via query when cookies are unavailable (e.g. native clients)
+  const allowQueryToken =
+    req.path.endsWith('/sync/stream') ||
+    (req.method === 'GET' && req.path.includes('/media/') && req.path.endsWith('/content'));
+  if (allowQueryToken && typeof req.query.token === 'string' && req.query.token.length > 0) {
     return req.query.token;
   }
   return null;

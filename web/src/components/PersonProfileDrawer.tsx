@@ -10,7 +10,7 @@ import type {
 import { en } from '@shared/i18n/en';
 import { formatUncertainDate, relationshipLabel } from '@shared/validation';
 import { composeDisplayName, GENDER_OPTIONS } from '@shared/places';
-import { apiRequest, resolveApiUrl, uploadMediaResumable } from '../api/client.ts';
+import { apiRequest, resolveMediaUrl, uploadMediaResumable } from '../api/client.ts';
 import { useTree } from '../context/TreeContext.tsx';
 import { PlaceSelect } from './PlaceSelect.tsx';
 
@@ -427,7 +427,7 @@ export function PersonProfileDrawer({
                 {personMedia.map((m) => (
                   <div key={m.id} style={{ position: 'relative', flexShrink: 0 }}>
                     <img
-                      src={resolveApiUrl(`/api/trees/${activeTree.id}/media/${m.id}/content`)}
+                      src={resolveMediaUrl(`/api/trees/${activeTree.id}/media/${m.id}/content`)}
                       alt={m.caption || m.fileName}
                       style={{
                         width: 88,

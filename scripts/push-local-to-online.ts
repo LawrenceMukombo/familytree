@@ -181,7 +181,8 @@ async function main() {
       }
 
       const fileBuf = fs.readFileSync(localFilePath);
-      const oldLinkedPersonId = m.linked_person_id ? String(m.linked_person_id) : null;
+      const fallbackProfilePersonId = profilePhotoToPersonIds.get(String(m.id))?.[0] || null;
+      const oldLinkedPersonId = m.linked_person_id ? String(m.linked_person_id) : fallbackProfilePersonId;
       const newLinkedPersonId = oldLinkedPersonId ? personIdMap[oldLinkedPersonId] || null : null;
       const taggedOld = Array.isArray(m.tagged_person_ids) ? (m.tagged_person_ids as string[]) : [];
       const taggedNew = taggedOld.map((id) => personIdMap[String(id)]).filter(Boolean);
