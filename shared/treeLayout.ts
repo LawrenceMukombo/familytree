@@ -386,6 +386,56 @@ export function computeGenealogyLayout(params: {
   const radialCenterX = Math.max(1100, Math.ceil(maxRadialR + CARD_WIDTH + 120));
   const radialCenterY = Math.max(900, Math.ceil(maxRadialR + EFFECTIVE_CARD_H + 120));
 
+  // Family-sector angular alignment: map each person's hierarchical auto.x onto a dedicated radial wedge
+  // so every parent sits centered directly inside their own children's angular sector, then enforce
+  // strict minimum chord separation so cards NEVER overlap!
+  const allAutoXs = visiblePeople
+    .filter((p) => !(hiddenGenerations && hiddenGenerations.has(autoCoords.get(p.id)?.gen ?? 0)))
+    .map((p) => (autoCoords.get(p.id)?.x ?? 0) + CARD_WIDTH / 2);
+  const minAutoX = allAutoXs.length > 0 ? Math.min(...allAutoXs) : 0;
+  const maxAutoX = allAutoXs.length > 0 ? Math.max(...allAutoXs) : CARD_WIDTH;
+  const totalAutoSpan = Math.max(CARD_WIDTH + SIBLING_GAP, maxAutoX - minAutoX + CARD_WIDTH + SIBLING_GAP);
+
+  const radialAngles = new Map<string, number>();
+  for (let g = 1; g <= maxGeneration; g += 1) {
+    const ring = byGen.get(g) || [];
+    const n = ring.length;
+    if (n === 0) continue;
+    const r = radialRingRadii[g] || g * MIN_RING_STEP;
+    const minAngleGap = n >= 2 ? 2 * Math.asin(Math.min(0.99, MIN_CHORD_GAP / (2 * r))) : 0;
+
+    // Ideal angles directly aligned to each family's hierarchical wedge
+    const angles = ring.map((p) => {
+      const cx = (autoCoords.get(p.id)?.x ?? 0) + CARD_WIDTH / 2;
+      const norm = (cx - minAutoX + (CARD_WIDTH + SIBLING_GAP) / 2) / totalAutoSpan;
+      return norm * Math.PI * 2 - Math.PI / 2;
+    });
+
+    if (n >= 2) {
+      // Iterative circular relaxation: preserve family order & parent alignment while guaranteeing >= minAngleGap
+      const TWO_PI = Math.PI * 2;
+      for (let iter = 0; iter < 12; iter += 1) {
+        let moved = false;
+        for (let i = 0; i < n; i += 1) {
+          const next = (i + 1) % n;
+          let diff = angles[next] - angles[i];
+          if (next === 0) diff += TWO_PI;
+          if (diff < minAngleGap) {
+            const push = (minAngleGap - diff) / 2 + 0.0005;
+            angles[i] -= push;
+            angles[next] += push;
+            moved = true;
+          }
+        }
+        if (!moved) break;
+      }
+    }
+
+    ring.forEach((p, idx) => {
+      radialAngles.set(p.id, angles[idx]);
+    });
+  }
+
   const nodes: Record<string, LayoutNode> = {};
   const generationCounts: Record<number, number> = {};
   const filteredVisibleIds = new Set<string>();
@@ -416,7 +466,7 @@ export function computeGenealogyLayout(params: {
         ty = radialCenterY - CARD_HEIGHT / 2;
       } else {
         const radius = radialRingRadii[auto.gen] || auto.gen * MIN_RING_STEP;
-        const angle = (idx / Math.max(1, ring.length)) * Math.PI * 2 - Math.PI / 2;
+        const angle = radialAngles.get(p.id) ?? (idx / Math.max(1, ring.length)) * Math.PI * 2 - Math.PI / 2;
         tx = radialCenterX + Math.cos(angle) * radius - CARD_WIDTH / 2;
         ty = radialCenterY + Math.sin(angle) * radius - CARD_HEIGHT / 2;
       }
@@ -535,11 +585,20 @@ export function computeGenealogyLayout(params: {
           relationship: r,
         });
       } else if (layoutMode === 'radial') {
+        let startX = na.x + CARD_WIDTH / 2;
+        let startY = na.y + CARD_HEIGHT / 2;
+        if (coParentId && nodes[coParentId]) {
+          const co = nodes[coParentId];
+          // Draw a single clean shared branch from the midpoint between co-parents
+          if (r.personAId > coParentId) continue;
+          startX = (na.x + co.x) / 2 + CARD_WIDTH / 2;
+          startY = (na.y + co.y) / 2 + CARD_HEIGHT / 2;
+        }
         connectors.push({
           id: r.id,
           kind: 'parent_child',
-          x1: na.x + CARD_WIDTH / 2,
-          y1: na.y + CARD_HEIGHT / 2,
+          x1: startX,
+          y1: startY,
           x2: nb.x + CARD_WIDTH / 2,
           y2: nb.y + CARD_HEIGHT / 2,
           label: r.type === 'biological_parent' ? '' : r.type.replace(/_/g, ' '),

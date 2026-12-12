@@ -184,7 +184,24 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
       } else if (options.layoutMode === 'radial') {
         const rcx = layout.radialCenter?.x ?? 1100;
         const rcy = (layout.radialCenter?.y ?? 900) * Y_SCALE;
-        d = `M ${c.x1} ${y1} Q ${rcx} ${rcy}, ${c.x2} ${y2}`;
+        const r1 = Math.hypot(c.x1 - rcx, y1 - rcy);
+        const r2 = Math.hypot(c.x2 - rcx, y2 - rcy);
+        if (r1 < 30 || Math.abs(r2 - r1) < 20) {
+          d = `M ${c.x1} ${y1} L ${c.x2} ${y2}`;
+        } else {
+          const a1 = Math.atan2(y1 - rcy, c.x1 - rcx);
+          const a2 = Math.atan2(y2 - rcy, c.x2 - rcx);
+          const midR = (r1 + r2) / 2;
+          const mx1 = rcx + Math.cos(a1) * midR;
+          const my1 = rcy + Math.sin(a1) * midR;
+          const mx2 = rcx + Math.cos(a2) * midR;
+          const my2 = rcy + Math.sin(a2) * midR;
+          let delta = a2 - a1;
+          while (delta > Math.PI) delta -= Math.PI * 2;
+          while (delta < -Math.PI) delta += Math.PI * 2;
+          const sweep = delta >= 0 ? 1 : 0;
+          d = `M ${c.x1} ${y1} L ${mx1.toFixed(1)} ${my1.toFixed(1)} A ${midR.toFixed(1)} ${midR.toFixed(1)} 0 0 ${sweep} ${mx2.toFixed(1)} ${my2.toFixed(1)} L ${c.x2} ${y2}`;
+        }
       } else {
         const midY = (y1 + y2) / 2;
         d = `M ${c.x1} ${y1} L ${c.x1} ${midY} L ${c.x2} ${midY} L ${c.x2} ${y2}`;
