@@ -166,6 +166,32 @@ button, input, select, textarea {
   display: flex;
   min-height: 100vh;
 }
+.app-shell.sidebar-collapsed .sidebar {
+  display: none;
+}
+.app-shell.focus-mode .sidebar,
+.app-shell.focus-mode .topbar {
+  display: none;
+}
+.app-shell.focus-mode .content-body {
+  padding: 8px;
+}
+.app-shell.focus-mode .tree-workspace {
+  height: calc(100vh - 16px);
+}
+.focus-exit-bar {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  z-index: 60;
+  display: flex;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 8px;
+  box-shadow: var(--shadow);
+}
 
 .sidebar {
   width: 264px;

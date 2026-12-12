@@ -61,6 +61,16 @@ export function TreeCanvas({
   const [colorByGeneration, setColorByGeneration] = useState<boolean>(
     () => localStorage.getItem('kw_gen_colors') !== 'false'
   );
+  const [controlsCollapsed, setControlsCollapsed] = useState<boolean>(
+    () => localStorage.getItem('kw_canvas_controls_collapsed') === 'true'
+  );
+  const toggleControls = () => {
+    setControlsCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem('kw_canvas_controls_collapsed', next ? 'true' : 'false');
+      return next;
+    });
+  };
   const [layoutMode, setLayoutMode] = useState<TreeLayoutMode>(() => {
     const saved = localStorage.getItem('kw_layout_mode');
     if (saved === 'living_tree' || saved === 'left_to_right' || saved === 'radial' || saved === 'top_down') {
@@ -349,69 +359,82 @@ export function TreeCanvas({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, gap: 8, minHeight: 0 }}>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-        <select
-          className="select"
-          style={{ width: 'auto', minHeight: 32, padding: '4px 10px', fontSize: '0.88rem', fontWeight: 600 }}
-          aria-label="Choose tree layout style"
-          value={layoutMode}
-          onChange={(e) => setLayoutMode(e.target.value as TreeLayoutMode)}
-        >
-          <option value="top_down">Layout: Top-Down Hierarchy</option>
-          <option value="living_tree">Layout: Living Tree (Botanical)</option>
-          <option value="left_to_right">Layout: Left-to-Right Pedigree</option>
-          <option value="radial">Layout: Radial Canopy</option>
-        </select>
-        <button type="button" className="btn btn-sm" onClick={() => setZoom((z) => Math.min(2.2, z + 0.15))} aria-label="Zoom in">
-          + Zoom
-        </button>
-        <button type="button" className="btn btn-sm" onClick={() => setZoom((z) => Math.max(0.3, z - 0.15))} aria-label="Zoom out">
-          − Zoom
-        </button>
-        <button type="button" className="btn btn-sm" onClick={fitToTree}>
-          Fit Tree
-        </button>
-        {selectedId && (
-          <button type="button" className="btn btn-sm" onClick={() => centerOnPerson(selectedId)}>
-            Center Selected
-          </button>
-        )}
-        <button type="button" className="btn btn-sm" onClick={collapseAll}>
-          Collapse Branches
-        </button>
-        <button type="button" className="btn btn-sm" onClick={expandAll} disabled={collapsedIds.size === 0}>
-          Expand All
-        </button>
-        <label
+        <button
+          type="button"
           className="btn btn-sm"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}
+          aria-expanded={!controlsCollapsed}
+          title={controlsCollapsed ? 'Show zoom, layout, and legend controls' : 'Hide zoom, layout, and legend controls for more canvas space'}
+          onClick={toggleControls}
         >
-          <input
-            type="checkbox"
-            checked={colorByGeneration}
-            onChange={(e) => setColorByGeneration(e.target.checked)}
-          />
-          Color by Generation
-        </label>
-        {Object.keys(personalPositions).length > 0 && (
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => {
-              setPersonalPositions({});
-              void savePersonalLayout(treeId, {});
-            }}
-          >
-            Auto-Arrange Hierarchy
-          </button>
-        )}
-        {onSaveSharedLayout && Object.keys(personalPositions).length > 0 && (
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={() => void onSaveSharedLayout(livePositions)}
-          >
-            Save Shared Layout
-          </button>
+          {controlsCollapsed ? '▸ Show Canvas Controls' : '▾ Hide Controls'}
+        </button>
+        {!controlsCollapsed && (
+          <>
+            <select
+              className="select"
+              style={{ width: 'auto', minHeight: 32, padding: '4px 10px', fontSize: '0.88rem', fontWeight: 600 }}
+              aria-label="Choose tree layout style"
+              value={layoutMode}
+              onChange={(e) => setLayoutMode(e.target.value as TreeLayoutMode)}
+            >
+              <option value="top_down">Layout: Top-Down Hierarchy</option>
+              <option value="living_tree">Layout: Living Tree (Botanical)</option>
+              <option value="left_to_right">Layout: Left-to-Right Pedigree</option>
+              <option value="radial">Layout: Radial Canopy</option>
+            </select>
+            <button type="button" className="btn btn-sm" onClick={() => setZoom((z) => Math.min(2.2, z + 0.15))} aria-label="Zoom in">
+              + Zoom
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => setZoom((z) => Math.max(0.3, z - 0.15))} aria-label="Zoom out">
+              − Zoom
+            </button>
+            <button type="button" className="btn btn-sm" onClick={fitToTree}>
+              Fit Tree
+            </button>
+            {selectedId && (
+              <button type="button" className="btn btn-sm" onClick={() => centerOnPerson(selectedId)}>
+                Center Selected
+              </button>
+            )}
+            <button type="button" className="btn btn-sm" onClick={collapseAll}>
+              Collapse Branches
+            </button>
+            <button type="button" className="btn btn-sm" onClick={expandAll} disabled={collapsedIds.size === 0}>
+              Expand All
+            </button>
+            <label
+              className="btn btn-sm"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}
+            >
+              <input
+                type="checkbox"
+                checked={colorByGeneration}
+                onChange={(e) => setColorByGeneration(e.target.checked)}
+              />
+              Color by Generation
+            </label>
+            {Object.keys(personalPositions).length > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setPersonalPositions({});
+                  void savePersonalLayout(treeId, {});
+                }}
+              >
+                Auto-Arrange Hierarchy
+              </button>
+            )}
+            {onSaveSharedLayout && Object.keys(personalPositions).length > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => void onSaveSharedLayout(livePositions)}
+              >
+                Save Shared Layout
+              </button>
+            )}
+          </>
         )}
         {connectSourceId && (() => {
           const srcPerson = people.find((x) => x.id === connectSourceId);
@@ -481,8 +504,8 @@ export function TreeCanvas({
         })()}
       </div>
 
-      {/* Generation color legend when enabled */}
-      {colorByGeneration && layout.maxGeneration >= 0 && (
+      {/* Generation color legend when enabled and controls are expanded */}
+      {!controlsCollapsed && colorByGeneration && layout.maxGeneration >= 0 && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: '0.8rem' }}>
           <span className="help-text">Levels (ordered oldest → youngest left-to-right):</span>
           {Array.from({ length: Math.min(layout.maxGeneration + 1, GENERATION_PALETTE.length) }).map((_, idx) => {

@@ -41,6 +41,16 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
   const [arrangeParent, setArrangeParent] = useState<Person | null>(null);
   const [printModalOpen, setPrintModalOpen] = useState(false);
   const [smartDeleteOpen, setSmartDeleteOpen] = useState(false);
+  const [toolsCollapsed, setToolsCollapsed] = useState<boolean>(
+    () => localStorage.getItem('kw_tree_tools_collapsed') === 'true'
+  );
+  const toggleTools = () => {
+    setToolsCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem('kw_tree_tools_collapsed', next ? 'true' : 'false');
+      return next;
+    });
+  };
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [joinPreview, setJoinPreview] = useState<{ treeName: string; role: string } | null>(null);
   const [joinStatus, setJoinStatus] = useState<string | null>(null);
@@ -317,16 +327,28 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
         </div>
       )}
 
-      <div className="tree-toolbar">
-        <input
-          className="input"
-          style={{ maxWidth: 240 }}
-          type="search"
-          aria-label="Search people in tree"
-          placeholder="Search name or alias…"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-        />
+      <div className="tree-toolbar" style={toolsCollapsed ? { padding: '6px 10px' } : undefined}>
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-expanded={!toolsCollapsed}
+          title={toolsCollapsed ? 'Expand tree tools bar' : 'Collapse tree tools bar to view more of the tree'}
+          onClick={toggleTools}
+        >
+          {toolsCollapsed ? '▸ Show Tree Tools' : '▾ Hide Tools'}
+        </button>
+
+        {!toolsCollapsed && (
+          <>
+            <input
+              className="input"
+              style={{ maxWidth: 240 }}
+              type="search"
+              aria-label="Search people in tree"
+              placeholder="Search name or alias…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
 
         <select
           className="select"
@@ -418,9 +440,11 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
           </button>
         )}
 
-        <span className="help-text" style={{ marginLeft: 'auto' }}>
-          Tip: Drag a card onto another to propose a relationship, or use &ldquo;Connect&rdquo; for keyboard/touch.
-        </span>
+            <span className="help-text" style={{ marginLeft: 'auto' }}>
+              Tip: Drag a card onto another to propose a relationship, or use &ldquo;Connect&rdquo; for keyboard/touch.
+            </span>
+          </>
+        )}
       </div>
 
       <TreeCanvas

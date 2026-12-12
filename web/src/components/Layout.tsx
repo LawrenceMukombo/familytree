@@ -39,6 +39,20 @@ export function Layout({
     runUndo,
   } = useTree();
 
+  // Collapsible sidebar & Full-Screen Tree Focus Mode
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
+    () => localStorage.getItem('kw_sidebar_collapsed') === 'true'
+  );
+  const [focusMode, setFocusMode] = useState<boolean>(false);
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem('kw_sidebar_collapsed', next ? 'true' : 'false');
+      return next;
+    });
+  };
+
   // Categorized collapsible sidebar groups
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     explore: true,
@@ -66,14 +80,37 @@ export function Layout({
     syncState === 'conflict' ? 'danger' : syncState === 'synchronized' && isOnline ? 'ok' : 'warn';
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''} ${focusMode ? 'focus-mode' : ''}`}>
+      {focusMode && (
+        <div className="focus-exit-bar" role="region" aria-label="Full view controls">
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setFocusMode(false)}
+          >
+            ✕ Show Menu &amp; Top Bar
+          </button>
+        </div>
+      )}
       <aside className="sidebar" aria-label="Primary navigation">
-        <div className="brand-header">
-          <div className="brand-mark" aria-hidden="true">KW</div>
-          <div>
-            <div className="brand-title">{en.appName}</div>
-            <div className="brand-sub">{user?.displayName}</div>
+        <div className="brand-header" style={{ justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            <div className="brand-mark" aria-hidden="true">KW</div>
+            <div>
+              <div className="brand-title">{en.appName}</div>
+              <div className="brand-sub">{user?.displayName}</div>
+            </div>
           </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            title="Collapse sidebar to widen the workspace"
+            aria-label="Collapse sidebar"
+            onClick={toggleSidebar}
+            style={{ padding: '4px 8px' }}
+          >
+            «
+          </button>
         </div>
 
         <div className="field-group" style={{ marginBottom: 4 }}>
@@ -242,12 +279,31 @@ export function Layout({
       <div className="main-area">
         <header className="topbar">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-expanded={!sidebarCollapsed}
+              title={sidebarCollapsed ? 'Show navigation sidebar' : 'Hide navigation sidebar for more tree space'}
+              onClick={toggleSidebar}
+            >
+              {sidebarCollapsed ? '☰ Menu' : '« Hide Menu'}
+            </button>
             <strong style={{ fontSize: '1.05rem' }}>{activeTree ? activeTree.name : 'Welcome to KinWeave'}</strong>
             {activeTree?.role && <span className="badge badge-primary">Role: {activeTree.role}</span>}
             {activeTree && <span className="badge">Private Tree</span>}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {activeTab === 'tree' && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                title="Hide sidebar and top bar for maximum full-screen tree viewing"
+                onClick={() => setFocusMode(true)}
+              >
+                ⛶ Full Tree View
+              </button>
+            )}
             {lastUndo && (
               <button type="button" className="btn btn-sm btn-accent" onClick={() => void runUndo()}>
                 Undo: {lastUndo.label}
