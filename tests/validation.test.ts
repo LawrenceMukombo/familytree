@@ -404,4 +404,28 @@ test('kinship calculator determines final relationships across generations, cous
   ]);
   assert.ok(dupes.some((d) => d.personAId === '1' && d.personBId === '2' && d.score >= 80));
   assert.ok(dupes.some((d) => d.personAId === '3' && d.personBId === '4' && d.score >= 70));
+
+  // Radial Canopy layout guarantees zero overlapping cards even with 16+ people in a single generation
+  const radialPeople = [mkP('root', 'Root Ancestor', 'Male')];
+  const radialRels: Relationship[] = [];
+  for (let i = 1; i <= 16; i += 1) {
+    radialPeople.push(mkP(`c_${i}`, `Child ${i}`, i % 2 === 0 ? 'Female' : 'Male'));
+    radialRels.push(mkR(`rc_${i}`, 'root', `c_${i}`, 'biological_parent'));
+  }
+  const radialLayout = computeGenealogyLayout({
+    people: radialPeople,
+    relationships: radialRels,
+    collapsedIds: new Set(),
+    layoutMode: 'radial',
+  });
+  const radialNodes = Object.values(radialLayout.nodes);
+  for (let i = 0; i < radialNodes.length; i += 1) {
+    for (let j = i + 1; j < radialNodes.length; j += 1) {
+      const a = radialNodes[i];
+      const b = radialNodes[j];
+      const overlapX = Math.abs(a.x - b.x) < 248;
+      const overlapY = Math.abs(a.y - b.y) < 250;
+      assert.equal(overlapX && overlapY, false, `Radial cards ${a.personId} and ${b.personId} overlapped`);
+    }
+  }
 });

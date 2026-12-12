@@ -682,28 +682,33 @@ export function TreeCanvas({
               );
             })()}
 
-            {/* Radial Concentric Generation Rings */}
-            {layoutMode === 'radial' && visiblePeople.length > 0 && (
-              <g aria-hidden="true">
-                {Array.from({ length: Math.max(1, layout.maxGeneration) }).map((_, idx) => {
-                  const r = (idx + 1) * 340 + 60;
-                  const st = getGenerationStyle(idx + 1);
-                  return (
-                    <circle
-                      key={idx}
-                      cx={1100}
-                      cy={900}
-                      r={r}
-                      fill="none"
-                      stroke={colorByGeneration ? st.border : '#c4bdb0'}
-                      strokeWidth="1.5"
-                      strokeDasharray="6 8"
-                      opacity="0.38"
-                    />
-                  );
-                })}
-              </g>
-            )}
+            {/* Radial Concentric Generation Rings (matched to dynamic zero-overlap radii) */}
+            {layoutMode === 'radial' && visiblePeople.length > 0 && (() => {
+              const rcx = layout.radialCenter?.x ?? 1100;
+              const rcy = layout.radialCenter?.y ?? 900;
+              return (
+                <g aria-hidden="true">
+                  {Array.from({ length: Math.max(1, layout.maxGeneration) }).map((_, idx) => {
+                    const genIdx = idx + 1;
+                    const r = layout.radialRingRadii?.[genIdx] || genIdx * 390 + 80;
+                    const st = getGenerationStyle(genIdx);
+                    return (
+                      <circle
+                        key={genIdx}
+                        cx={rcx}
+                        cy={rcy}
+                        r={r}
+                        fill="none"
+                        stroke={colorByGeneration ? st.border : '#c4bdb0'}
+                        strokeWidth="1.5"
+                        strokeDasharray="6 8"
+                        opacity="0.38"
+                      />
+                    );
+                  })}
+                </g>
+              );
+            })()}
 
             {layout.connectors.map((c) => {
               const r = c.relationship;
@@ -782,7 +787,9 @@ export function TreeCanvas({
                   d = `M ${c.x1} ${c.y1} L ${midX} ${c.y1} L ${midX} ${c.y2} L ${c.x2} ${c.y2}`;
                   labelX = midX;
                 } else if (layoutMode === 'radial') {
-                  d = `M ${c.x1} ${c.y1} Q ${1100} ${900}, ${c.x2} ${c.y2}`;
+                  const rcx = layout.radialCenter?.x ?? 1100;
+                  const rcy = layout.radialCenter?.y ?? 900;
+                  d = `M ${c.x1} ${c.y1} Q ${rcx} ${rcy}, ${c.x2} ${c.y2}`;
                 } else {
                   const midY = c.midY ?? (c.y1 + c.y2) / 2;
                   d = `M ${c.x1} ${c.y1} L ${c.x1} ${midY} L ${c.x2} ${midY} L ${c.x2} ${c.y2}`;

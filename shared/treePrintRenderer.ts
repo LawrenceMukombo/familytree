@@ -182,7 +182,9 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
         const midX = c.midX ?? (c.x1 + c.x2) / 2;
         d = `M ${c.x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${c.x2} ${y2}`;
       } else if (options.layoutMode === 'radial') {
-        d = `M ${c.x1} ${y1} Q 1100 ${900 * Y_SCALE}, ${c.x2} ${y2}`;
+        const rcx = layout.radialCenter?.x ?? 1100;
+        const rcy = (layout.radialCenter?.y ?? 900) * Y_SCALE;
+        d = `M ${c.x1} ${y1} Q ${rcx} ${rcy}, ${c.x2} ${y2}`;
       } else {
         const midY = (y1 + y2) / 2;
         d = `M ${c.x1} ${y1} L ${c.x1} ${midY} L ${c.x2} ${midY} L ${c.x2} ${y2}`;

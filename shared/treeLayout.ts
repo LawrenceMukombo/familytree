@@ -31,6 +31,8 @@ export interface GenealogyLayout {
   visibleIds: Set<string>;
   maxGeneration: number;
   generationCounts: Record<number, number>;
+  radialRingRadii?: Record<number, number>;
+  radialCenter?: { x: number; y: number };
   mode: TreeLayoutMode;
   bounds: { minX: number; maxX: number; minY: number; maxY: number; centerX: number; centerY: number };
 }
@@ -340,10 +342,11 @@ export function computeGenealogyLayout(params: {
     if (auto) maxGeneration = Math.max(maxGeneration, auto.gen);
   }
 
-  // Precompute generation groups for radial layout
+  // Precompute generation groups for radial layout with guaranteed zero-overlap ring radii
   const byGen = new Map<number, Person[]>();
   for (const p of visiblePeople) {
     const g = autoCoords.get(p.id)?.gen ?? 0;
+    if (hiddenGenerations && hiddenGenerations.has(g)) continue;
     const arr = byGen.get(g) || [];
     arr.push(p);
     byGen.set(g, arr);
@@ -352,8 +355,36 @@ export function computeGenealogyLayout(params: {
     arr.sort((a, b) => (autoCoords.get(a.id)?.x ?? 0) - (autoCoords.get(b.id)?.x ?? 0));
   }
 
-  const radialCenterX = 1100;
-  const radialCenterY = 900;
+  // Card bounding footprint (accounts for 112px portrait + text + buttons so cards NEVER touch or overlap)
+  const EFFECTIVE_CARD_H = 260;
+  const CARD_BOUNDING_DIAG = Math.hypot(CARD_WIDTH, EFFECTIVE_CARD_H);
+  const MIN_RING_STEP = CARD_BOUNDING_DIAG + 52; // guaranteed radial separation between consecutive rings
+  const MIN_CHORD_GAP = CARD_BOUNDING_DIAG + 40; // guaranteed chord separation between adjacent cards on same ring
+
+  const radialRingRadii: Record<number, number> = {};
+  const gen0Count = byGen.get(0)?.length || 0;
+  // Gen 0 sits centered horizontally; compute its outer footprint radius so Gen 1 starts safely outside
+  const gen0HalfSpan =
+    gen0Count <= 1 ? CARD_WIDTH / 2 : ((gen0Count - 1) * (CARD_WIDTH + 48)) / 2 + CARD_WIDTH / 2;
+  let prevRadius = gen0Count > 0 ? Math.hypot(gen0HalfSpan, EFFECTIVE_CARD_H / 2) : 0;
+  radialRingRadii[0] = 0;
+
+  for (let g = 1; g <= maxGeneration; g += 1) {
+    const ring = byGen.get(g) || [];
+    const n = ring.length;
+    let r = prevRadius + MIN_RING_STEP;
+    if (n >= 2) {
+      // Exact chord-length formula: 2 * R * sin(pi / n) >= MIN_CHORD_GAP => R >= MIN_CHORD_GAP / (2 * sin(pi / n))
+      const minRadiusForChord = MIN_CHORD_GAP / (2 * Math.sin(Math.PI / n));
+      r = Math.max(r, minRadiusForChord);
+    }
+    radialRingRadii[g] = Math.ceil(r);
+    if (n > 0) prevRadius = radialRingRadii[g];
+  }
+
+  const maxRadialR = Math.max(400, ...Object.values(radialRingRadii));
+  const radialCenterX = Math.max(1100, Math.ceil(maxRadialR + CARD_WIDTH + 120));
+  const radialCenterY = Math.max(900, Math.ceil(maxRadialR + EFFECTIVE_CARD_H + 120));
 
   const nodes: Record<string, LayoutNode> = {};
   const generationCounts: Record<number, number> = {};
@@ -380,11 +411,11 @@ export function computeGenealogyLayout(params: {
       const ring = byGen.get(auto.gen) || [p];
       const idx = ring.findIndex((item) => item.id === p.id);
       if (auto.gen === 0) {
-        const offset = (idx - (ring.length - 1) / 2) * (CARD_WIDTH + 40);
+        const offset = (idx - (ring.length - 1) / 2) * (CARD_WIDTH + 48);
         tx = radialCenterX + offset - CARD_WIDTH / 2;
         ty = radialCenterY - CARD_HEIGHT / 2;
       } else {
-        const radius = auto.gen * 340 + 60;
+        const radius = radialRingRadii[auto.gen] || auto.gen * MIN_RING_STEP;
         const angle = (idx / Math.max(1, ring.length)) * Math.PI * 2 - Math.PI / 2;
         tx = radialCenterX + Math.cos(angle) * radius - CARD_WIDTH / 2;
         ty = radialCenterY + Math.sin(angle) * radius - CARD_HEIGHT / 2;
@@ -588,5 +619,15 @@ export function computeGenealogyLayout(params: {
     }
   }
 
-  return { nodes, connectors, visibleIds: filteredVisibleIds, maxGeneration, generationCounts, mode: layoutMode, bounds };
+  return {
+    nodes,
+    connectors,
+    visibleIds: filteredVisibleIds,
+    maxGeneration,
+    generationCounts,
+    radialRingRadii,
+    radialCenter: { x: radialCenterX, y: radialCenterY },
+    mode: layoutMode,
+    bounds,
+  };
 }
