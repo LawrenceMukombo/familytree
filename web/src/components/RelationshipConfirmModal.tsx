@@ -1,16 +1,18 @@
-import React, { useState } from 'react';
-import type { ConfidenceLevel, Person, RelationshipStatus, RelationshipType } from '@shared/types';
-import { relationshipLabel, VALID_RELATIONSHIP_TYPES } from '@shared/validation';
+import React, { useMemo, useState } from 'react';
+import type { ConfidenceLevel, Person, Relationship, RelationshipStatus, RelationshipType } from '@shared/types';
+import { relationshipLabel, VALID_RELATIONSHIP_TYPES, validateRelationship } from '@shared/validation';
 
 export function RelationshipConfirmModal({
   sourcePerson,
   targetPerson,
+  existingRelationships,
   initialType,
   onConfirm,
   onCancel,
 }: {
   sourcePerson: Person;
   targetPerson: Person;
+  existingRelationships?: Relationship[];
   initialType?: RelationshipType;
   onConfirm: (data: {
     personAId: string;
@@ -45,8 +47,21 @@ export function RelationshipConfirmModal({
     ? `${personA.displayName} is the ${relationshipLabel(type).toLowerCase()} of ${personB.displayName}.`
     : `${personA.displayName} and ${personB.displayName} are connected as: ${relationshipLabel(type)}.`;
 
+  const validation = useMemo(
+    () =>
+      validateRelationship(personA.id, personB.id, type, personA.birthDate, personB.birthDate, {
+        personADeath: personA.deathDate,
+        personBDeath: personB.deathDate,
+        personAName: personA.displayName,
+        personBName: personB.displayName,
+        existingRelationships,
+      }),
+    [personA, personB, type, existingRelationships]
+  );
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!validation.valid) return;
     setSaving(true);
     try {
       await onConfirm({
@@ -69,6 +84,16 @@ export function RelationshipConfirmModal({
         <div className="banner banner-success" role="status">
           <strong>Preview:</strong> {previewSentence}
         </div>
+        {!validation.valid && validation.error && (
+          <div className="banner banner-error" role="alert">
+            <strong>Validation Blocked:</strong> {validation.error}
+          </div>
+        )}
+        {validation.valid && validation.warning && (
+          <div className="banner" role="status" style={{ background: '#fff4e0', borderColor: '#d97706', color: '#92400e' }}>
+            <strong>Please Verify:</strong> {validation.warning}
+          </div>
+        )}
         <p className="help-text">
           No family relationship is saved until you confirm below. You can undo this immediately after saving.
         </p>
@@ -154,7 +179,7 @@ export function RelationshipConfirmModal({
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <button type="button" className="btn" onClick={onCancel}>Cancel</button>
-            <button type="submit" className="btn btn-primary" disabled={saving}>
+            <button type="submit" className="btn btn-primary" disabled={saving || !validation.valid}>
               {saving ? 'Saving…' : 'Confirm & Save Relationship'}
             </button>
           </div>

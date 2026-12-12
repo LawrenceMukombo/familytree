@@ -133,12 +133,114 @@ export function validatePersonDates(
   return null;
 }
 
+export interface RelationshipValidationContext {
+  personADeath?: UncertainDate | null;
+  personBDeath?: UncertainDate | null;
+  personAName?: string;
+  personBName?: string;
+  existingRelationships?: Array<{ personAId: string; personBId: string; type: RelationshipType }>;
+}
+
+/**
+ * Computes relative generation depth within connected parent-child components,
+ * plus checks whether `possibleAncestor` is already an ancestor of `target`.
+ */
+function analyzeLineageGraph(
+  personAId: string,
+  personBId: string,
+  existingRelationships: Array<{ personAId: string; personBId: string; type: RelationshipType }>
+): {
+  aIsAncestorOfB: boolean;
+  bIsAncestorOfA: boolean;
+  sameComponent: boolean;
+  genA: number;
+  genB: number;
+} {
+  const childrenOf = new Map<string, Set<string>>();
+  const parentsOf = new Map<string, Set<string>>();
+  const undirected = new Map<string, Set<string>>();
+
+  const addEdge = (p: string, c: string) => {
+    if (!childrenOf.has(p)) childrenOf.set(p, new Set());
+    if (!parentsOf.has(c)) parentsOf.set(c, new Set());
+    if (!undirected.has(p)) undirected.set(p, new Set());
+    if (!undirected.has(c)) undirected.set(c, new Set());
+    childrenOf.get(p)!.add(c);
+    parentsOf.get(c)!.add(p);
+    undirected.get(p)!.add(c);
+    undirected.get(c)!.add(p);
+  };
+
+  for (const r of existingRelationships) {
+    if (PARENT_LIKE_TYPES.includes(r.type)) {
+      addEdge(r.personAId, r.personBId);
+    }
+  }
+
+  const isAncestor = (start: string, goal: string): boolean => {
+    const visited = new Set<string>([start]);
+    const queue = [start];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const ch of childrenOf.get(cur) || []) {
+        if (ch === goal) return true;
+        if (!visited.has(ch)) {
+          visited.add(ch);
+          queue.push(ch);
+        }
+      }
+    }
+    return false;
+  };
+
+  const aIsAncestorOfB = isAncestor(personAId, personBId);
+  const bIsAncestorOfA = isAncestor(personBId, personAId);
+
+  // BFS signed generation distance from personAId across parent-child edges
+  const relGen = new Map<string, number>([[personAId, 0]]);
+  const q = [personAId];
+  while (q.length > 0) {
+    const cur = q.shift()!;
+    const g = relGen.get(cur)!;
+    for (const ch of childrenOf.get(cur) || []) {
+      if (!relGen.has(ch)) {
+        relGen.set(ch, g + 1);
+        q.push(ch);
+      }
+    }
+    for (const pr of parentsOf.get(cur) || []) {
+      if (!relGen.has(pr)) {
+        relGen.set(pr, g - 1);
+        q.push(pr);
+      }
+    }
+  }
+
+  const sameComponent = relGen.has(personBId);
+  if (!sameComponent) {
+    return { aIsAncestorOfB, bIsAncestorOfA, sameComponent: false, genA: 0, genB: 0 };
+  }
+
+  let minG = 0;
+  for (const v of relGen.values()) {
+    if (v < minG) minG = v;
+  }
+  return {
+    aIsAncestorOfB,
+    bIsAncestorOfA,
+    sameComponent: true,
+    genA: (relGen.get(personAId) || 0) - minG,
+    genB: (relGen.get(personBId) || 0) - minG,
+  };
+}
+
 export function validateRelationship(
   personAId: string,
   personBId: string,
   type: RelationshipType,
   personABirth?: UncertainDate | null,
-  personBBirth?: UncertainDate | null
+  personBBirth?: UncertainDate | null,
+  context?: RelationshipValidationContext
 ): { valid: boolean; error?: string; warning?: string } {
   if (!personAId || !personBId) {
     return { valid: false, error: 'Both people must be selected.' };
@@ -149,25 +251,129 @@ export function validateRelationship(
   if (!VALID_RELATIONSHIP_TYPES.includes(type)) {
     return { valid: false, error: `Unsupported relationship type: ${type}` };
   }
-  // Check obvious date paradox without blocking legitimate complex families (warn if unusual, block impossible)
-  if (type === 'biological_parent') {
-    const parentYear = extractYear(personABirth);
-    const childYear = extractYear(personBBirth);
-    if (parentYear !== null && childYear !== null) {
-      if (childYear < parentYear) {
+
+  const nameA = context?.personAName || 'Person A';
+  const nameB = context?.personBName || 'Person B';
+  const birthA = extractYear(personABirth);
+  const birthB = extractYear(personBBirth);
+  const deathA = extractYear(context?.personADeath);
+  const deathB = extractYear(context?.personBDeath);
+  const lineage =
+    context?.existingRelationships && context.existingRelationships.length > 0
+      ? analyzeLineageGraph(personAId, personBId, context.existingRelationships)
+      : null;
+
+  // 1. Parent-like relationships (biological, adoptive, step, foster, guardian, donor)
+  if (PARENT_LIKE_TYPES.includes(type)) {
+    if (lineage?.bIsAncestorOfA) {
+      return {
+        valid: false,
+        error: `Generation cycle: ${nameB} is already an ancestor of ${nameA}, so ${nameA} cannot be their parent.`,
+      };
+    }
+    if (lineage?.sameComponent && lineage.genA >= lineage.genB) {
+      return {
+        valid: false,
+        error: `Generation conflict: ${nameA} (Gen ${lineage.genA + 1}) cannot be the parent of ${nameB} (Gen ${lineage.genB + 1}).`,
+      };
+    }
+    if (birthA !== null && birthB !== null) {
+      if (birthB <= birthA) {
         return {
           valid: false,
-          error: `A biological parent (born ${parentYear}) cannot be born after their child (born ${childYear}).`,
+          error: `Date conflict: ${nameA} (born ${birthA}) cannot be the ${relationshipLabel(type).toLowerCase()} of ${nameB} (born ${birthB}).`,
         };
       }
-      if (childYear - parentYear < 10) {
+      if (type === 'biological_parent' && birthB - birthA < 10) {
         return {
           valid: true,
-          warning: `Unusual age gap between parent (${parentYear}) and child (${childYear}). Please double-check dates.`,
+          warning: `Unusual age gap between biological parent (${birthA}) and child (${birthB}). Please double-check birth dates.`,
+        };
+      }
+      if (type === 'biological_parent' && birthB - birthA > 65) {
+        return {
+          valid: true,
+          warning: `Large age gap (${birthB - birthA} years) between ${nameA} (${birthA}) and ${nameB} (${birthB}). Please double-check dates.`,
+        };
+      }
+    }
+    if (deathA !== null && birthB !== null) {
+      const allowedPosthumous = type === 'biological_parent' ? 1 : 0;
+      if (birthB > deathA + allowedPosthumous) {
+        return {
+          valid: false,
+          error: `Date conflict: ${nameB} (born ${birthB}) was born after ${nameA} died (${deathA}).`,
         };
       }
     }
   }
+
+  // 2. Twin relationships
+  if (type === 'twin') {
+    if (lineage?.aIsAncestorOfB || lineage?.bIsAncestorOfA) {
+      return {
+        valid: false,
+        error: `Generation conflict: ${nameA} and ${nameB} are in an ancestor-descendant line and cannot be twins.`,
+      };
+    }
+    if (lineage?.sameComponent && lineage.genA !== lineage.genB) {
+      return {
+        valid: false,
+        error: `Generation conflict: Twins must belong to the same generation (${nameA} is Gen ${lineage.genA + 1}, ${nameB} is Gen ${lineage.genB + 1}).`,
+      };
+    }
+    if (birthA !== null && birthB !== null && Math.abs(birthA - birthB) > 1) {
+      return {
+        valid: false,
+        error: `Date conflict: Twins must share the same birth year (found ${nameA}: ${birthA} and ${nameB}: ${birthB}).`,
+      };
+    }
+  }
+
+  // 3. Sibling relationships
+  if (type === 'sibling') {
+    if (lineage?.aIsAncestorOfB || lineage?.bIsAncestorOfA) {
+      return {
+        valid: false,
+        error: `Generation conflict: ${nameA} and ${nameB} are in an ancestor-descendant line and cannot be siblings.`,
+      };
+    }
+    if (lineage?.sameComponent && lineage.genA !== lineage.genB) {
+      return {
+        valid: true,
+        warning: `Generation notice: ${nameA} (Gen ${lineage.genA + 1}) and ${nameB} (Gen ${lineage.genB + 1}) are currently in different generations.`,
+      };
+    }
+  }
+
+  // 4. Spouse / Partner relationships
+  if (type === 'spouse' || type === 'partner') {
+    if (lineage?.aIsAncestorOfB || lineage?.bIsAncestorOfA) {
+      return {
+        valid: false,
+        error: `Generation conflict: A direct ancestor and descendant (${nameA} & ${nameB}) cannot be linked as ${relationshipLabel(type).toLowerCase()}s.`,
+      };
+    }
+    if (deathA !== null && birthB !== null && deathA < birthB) {
+      return {
+        valid: false,
+        error: `Date conflict: ${nameA} died (${deathA}) before ${nameB} was born (${birthB}).`,
+      };
+    }
+    if (deathB !== null && birthA !== null && deathB < birthA) {
+      return {
+        valid: false,
+        error: `Date conflict: ${nameB} died (${deathB}) before ${nameA} was born (${birthA}).`,
+      };
+    }
+    if (lineage?.sameComponent && Math.abs(lineage.genA - lineage.genB) >= 2) {
+      return {
+        valid: true,
+        warning: `Generation notice: ${nameA} (Gen ${lineage.genA + 1}) and ${nameB} (Gen ${lineage.genB + 1}) are ${Math.abs(lineage.genA - lineage.genB)} generations apart.`,
+      };
+    }
+  }
+
   return { valid: true };
 }
 

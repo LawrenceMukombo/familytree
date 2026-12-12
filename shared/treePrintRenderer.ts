@@ -30,6 +30,7 @@ export interface TreePrintOptions {
   layoutMode: TreeLayoutMode;
   colorByGeneration: boolean;
   hiddenGenerations?: Set<number>;
+  photoDataUrls?: Record<string, string>;
   people: Person[];
   relationships: Relationship[];
 }
@@ -178,8 +179,9 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
     }
   }
 
-  // Render crisp vector person cards
+  // Render crisp vector person cards with LARGE embedded high-resolution portraits
   const cardSvgs: string[] = [];
+  const clipDefs: string[] = [];
   for (const person of options.people) {
     const node = layout.nodes[person.id];
     if (!node) continue;
@@ -197,29 +199,57 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
     const ageText = computeAgeLabel(person.birthDate, person.deathDate, person.lifeStatus);
     const statusLine = `${person.sexGender || '—'} · ${isDeceased ? 'Deceased' : person.lifeStatus === 'living' ? 'Living' : 'Unknown'}${ageText ? ` · ${ageText}` : ''}`;
 
+    const photoUri = options.photoDataUrls?.[person.id];
+    const clipId = `clip_${person.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    const initials = person.displayName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((s) => s[0]?.toUpperCase() || '')
+      .join('');
+
+    // Large crisp circular portrait (88×88px in vector units) on left side of card!
+    const avatarCx = 54;
+    const avatarCy = 76;
+    const avatarR = 42;
+    const textX = 108;
+
+    if (photoUri) {
+      clipDefs.push(`<clipPath id="${clipId}"><circle cx="${avatarCx}" cy="${avatarCy}" r="${avatarR}" /></clipPath>`);
+    }
+
     cardSvgs.push(`
       <g transform="translate(${node.x}, ${node.y})">
-        <rect x="3" y="5" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="12" fill="#0F172A" opacity="0.08" />
+        <rect x="3" y="5" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="12" fill="#0F172A" opacity="0.09" />
         <rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="12" fill="${cardBg}" stroke="${borderCol}" stroke-width="${isDeceased ? 2.6 : 1.6}" />
         <path d="M 12 0 L ${CARD_WIDTH - 12} 0 Q ${CARD_WIDTH} 0, ${CARD_WIDTH} 12 L ${CARD_WIDTH} 14 L 0 14 L 0 12 Q 0 0, 12 0 Z" fill="${topBarCol}" />
 
-        <text x="14" y="40" font-size="16" font-weight="700" fill="${isDeceased ? '#7F1D1D' : '#111827'}">${esc(truncate(person.displayName, 24))}</text>
+        <!-- Large High-Resolution Portrait Frame -->
+        <circle cx="${avatarCx}" cy="${avatarCy}" r="${avatarR + 3}" fill="#FFFFFF" stroke="${borderCol}" stroke-width="2.5" />
+        ${
+          photoUri
+            ? `<image href="${photoUri}" x="${avatarCx - avatarR}" y="${avatarCy - avatarR}" width="${avatarR * 2}" height="${avatarR * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clipId})" />`
+            : `<circle cx="${avatarCx}" cy="${avatarCy}" r="${avatarR}" fill="${badgeBg}" />
+               <text x="${avatarCx}" y="${avatarCy + 9}" text-anchor="middle" font-size="24" font-weight="800" fill="${badgeCol}">${esc(initials || '?')}</text>`
+        }
 
-        <rect x="${CARD_WIDTH - 62}" y="24" width="48" height="20" rx="10" fill="${badgeBg}" stroke="${borderCol}" stroke-width="1" />
-        <text x="${CARD_WIDTH - 38}" y="38" text-anchor="middle" font-size="10.5" font-weight="700" fill="${badgeCol}">Gen ${node.generation + 1}</text>
+        <text x="${textX}" y="40" font-size="14.5" font-weight="800" fill="${isDeceased ? '#7F1D1D' : '#111827'}">${esc(truncate(person.displayName, 17))}</text>
 
-        <text x="14" y="64" font-size="12" font-weight="600" fill="${isDeceased ? '#991B1B' : '#374151'}">${esc(truncate(statusLine, 34))}</text>
-        <text x="14" y="88" font-size="11.5" fill="#4B5563">Born: ${esc(truncate(dobText, 28))}</text>
-        ${dodText ? `<text x="14" y="108" font-size="11.5" fill="#991B1B" font-weight="600">Died: ${esc(truncate(dodText, 28))}</text>` : ''}
-        ${person.birthPlace ? `<text x="14" y="${dodText ? 128 : 108}" font-size="11" fill="#6B7280">Place: ${esc(truncate(person.birthPlace, 30))}</text>` : ''}
-
+        <rect x="${textX}" y="48" width="48" height="18" rx="9" fill="${badgeBg}" stroke="${borderCol}" stroke-width="1" />
+        <text x="${textX + 24}" y="60.5" text-anchor="middle" font-size="10" font-weight="700" fill="${badgeCol}">Gen ${node.generation + 1}</text>
         ${isDeceased ? `
-          <rect x="14" y="${CARD_HEIGHT - 32}" width="74" height="20" rx="10" fill="#FEE2E2" stroke="#DC2626" stroke-width="1" />
-          <text x="51" y="${CARD_HEIGHT - 18}" text-anchor="middle" font-size="10" font-weight="700" fill="#991B1B">DECEASED</text>
+          <rect x="${textX + 53}" y="48" width="66" height="18" rx="9" fill="#FEE2E2" stroke="#DC2626" stroke-width="1" />
+          <text x="${textX + 86}" y="60.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#991B1B">DECEASED</text>
         ` : ''}
+
+        <text x="${textX}" y="82" font-size="11" font-weight="600" fill="${isDeceased ? '#991B1B' : '#374151'}">${esc(truncate(statusLine, 22))}</text>
+        <text x="${textX}" y="100" font-size="10.5" fill="#4B5563">Born: ${esc(truncate(dobText, 19))}</text>
+        ${dodText ? `<text x="${textX}" y="116" font-size="10.5" fill="#991B1B" font-weight="600">Died: ${esc(truncate(dodText, 19))}</text>` : ''}
+        ${person.birthPlace ? `<text x="14" y="${CARD_HEIGHT - 36}" font-size="10.5" fill="#6B7280">Place: ${esc(truncate(person.birthPlace, 32))}</text>` : ''}
+
         ${isTwin ? `
-          <rect x="${isDeceased ? 96 : 14}" y="${CARD_HEIGHT - 32}" width="54" height="20" rx="10" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1" />
-          <text x="${isDeceased ? 123 : 41}" y="${CARD_HEIGHT - 18}" text-anchor="middle" font-size="10" font-weight="700" fill="#6D28D9">TWIN</text>
+          <rect x="14" y="${CARD_HEIGHT - 24}" width="58" height="18" rx="9" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1" />
+          <text x="43" y="${CARD_HEIGHT - 11.5}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#6D28D9">TWIN</text>
         ` : ''}
       </g>
     `);
@@ -270,6 +300,7 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
       <stop offset="0%" stop-color="#FCFBF7" />
       <stop offset="100%" stop-color="#F4F1E8" />
     </linearGradient>
+    ${clipDefs.join('\n    ')}
   </defs>
 
   <!-- Archival Cream Background & Double Ornamental Frame -->

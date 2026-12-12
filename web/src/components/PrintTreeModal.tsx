@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { Person, Relationship } from '@shared/types';
 import { computeGenealogyLayout, getGenerationStyle, type TreeLayoutMode } from '@shared/treeLayout';
 import {
@@ -7,8 +7,19 @@ import {
   type PaperOrientation,
   type PaperSizeKey,
 } from '@shared/treePrintRenderer';
+import { resolveApiUrl } from '../api/client.ts';
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to encode photo'));
+    reader.readAsDataURL(blob);
+  });
+}
 
 export function PrintTreeModal({
+  treeId,
   treeName,
   preparedBy,
   people,
@@ -17,6 +28,7 @@ export function PrintTreeModal({
   initialHiddenGenerations,
   onClose,
 }: {
+  treeId: string;
   treeName: string;
   preparedBy?: string;
   people: Person[];
@@ -34,7 +46,48 @@ export function PrintTreeModal({
   const [hiddenGenerations, setHiddenGenerations] = useState<Set<number>>(
     () => new Set(initialHiddenGenerations ? Array.from(initialHiddenGenerations) : [])
   );
+  const [photoDataUrls, setPhotoDataUrls] = useState<Record<string, string>>({});
+  const [loadingPhotos, setLoadingPhotos] = useState(false);
   const [exportingPng, setExportingPng] = useState(false);
+
+  // Embed all profile portraits as self-contained Data URLs so Vector SVG, Print PDF, and Ultra-HD PNG all display crystal-clear photos
+  useEffect(() => {
+    let cancelled = false;
+    const withPhotos = people.filter((p) => Boolean(p.profilePhotoId));
+    if (withPhotos.length === 0) {
+      setPhotoDataUrls({});
+      return;
+    }
+    setLoadingPhotos(true);
+    const token = localStorage.getItem('kw_auth_token');
+    Promise.all(
+      withPhotos.map(async (p) => {
+        try {
+          const url = resolveApiUrl(`/api/trees/${treeId}/media/${p.profilePhotoId}/content`);
+          const res = await fetch(url, {
+            credentials: 'include',
+            headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+          });
+          if (!res.ok) return null;
+          const dataUrl = await blobToDataUrl(await res.blob());
+          return [p.id, dataUrl] as const;
+        } catch {
+          return null;
+        }
+      })
+    ).then((entries) => {
+      if (cancelled) return;
+      const map: Record<string, string> = {};
+      for (const e of entries) {
+        if (e && e[1]) map[e[0]] = e[1];
+      }
+      setPhotoDataUrls(map);
+      setLoadingPhotos(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [treeId, people]);
 
   // Discover all generations & counts for the generation selector strip
   const fullLayoutInfo = useMemo(
@@ -70,6 +123,7 @@ export function PrintTreeModal({
         layoutMode,
         colorByGeneration,
         hiddenGenerations,
+        photoDataUrls,
         people,
         relationships,
       }),
@@ -83,6 +137,7 @@ export function PrintTreeModal({
       layoutMode,
       colorByGeneration,
       hiddenGenerations,
+      photoDataUrls,
       people,
       relationships,
     ]
@@ -346,16 +401,25 @@ export function PrintTreeModal({
           />
         </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          <button type="button" className="btn btn-primary" onClick={handlePrintVectorPdf}>
-            Print / Save as Vector PDF ({paperSize})
-          </button>
-          <button type="button" className="btn" onClick={handleDownloadSvg}>
-            Download Print-Shop Vector SVG (.svg)
-          </button>
-          <button type="button" className="btn" disabled={exportingPng} onClick={handleDownloadUltraHdPng}>
-            {exportingPng ? 'Rendering Ultra-HD PNG…' : `Download Ultra-HD PNG (${paperSize})`}
-          </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span className="help-text">
+            {loadingPhotos
+              ? 'Loading high-resolution family portraits for print…'
+              : Object.keys(photoDataUrls).length > 0
+                ? `✓ ${Object.keys(photoDataUrls).length} high-resolution family portrait(s) embedded for crisp printing`
+                : 'Add profile photos to relatives to display large portraits on the poster.'}
+          </span>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-primary" disabled={loadingPhotos} onClick={handlePrintVectorPdf}>
+              Print / Save as Vector PDF ({paperSize})
+            </button>
+            <button type="button" className="btn" disabled={loadingPhotos} onClick={handleDownloadSvg}>
+              Download Print-Shop Vector SVG (.svg)
+            </button>
+            <button type="button" className="btn" disabled={exportingPng || loadingPhotos} onClick={handleDownloadUltraHdPng}>
+              {exportingPng ? 'Rendering Ultra-HD PNG…' : `Download Ultra-HD PNG (${paperSize})`}
+            </button>
+          </div>
         </div>
       </div>
     </div>

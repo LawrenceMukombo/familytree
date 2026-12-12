@@ -63,6 +63,44 @@ test('relationship validator supports flexible families and blocks impossible bi
 
   const chosen = validateRelationship('p1', 'p2', 'chosen_family');
   assert.equal(chosen.valid, true);
+
+  // Generation cycle & parent-after-death & twin year mismatch & spouse death-before-birth
+  const cycle = validateRelationship('child1', 'grandparent1', 'biological_parent', null, null, {
+    existingRelationships: [
+      { personAId: 'grandparent1', personBId: 'parent1', type: 'biological_parent' },
+      { personAId: 'parent1', personBId: 'child1', type: 'biological_parent' },
+    ],
+  });
+  assert.equal(cycle.valid, false);
+
+  const afterDeath = validateRelationship(
+    'parent1',
+    'child1',
+    'biological_parent',
+    { precision: 'year_only', date: '1940' },
+    { precision: 'year_only', date: '1995' },
+    { personADeath: { precision: 'year_only', date: '1990' } }
+  );
+  assert.equal(afterDeath.valid, false);
+
+  const twinMismatch = validateRelationship(
+    't1',
+    't2',
+    'twin',
+    { precision: 'year_only', date: '1990' },
+    { precision: 'year_only', date: '1995' }
+  );
+  assert.equal(twinMismatch.valid, false);
+
+  const spouseImpossible = validateRelationship(
+    's1',
+    's2',
+    'spouse',
+    { precision: 'year_only', date: '1920' },
+    { precision: 'year_only', date: '1980' },
+    { personADeath: { precision: 'year_only', date: '1970' } }
+  );
+  assert.equal(spouseImpossible.valid, false);
 });
 
 test('custom field validation validates active types and preserves retired fields', () => {

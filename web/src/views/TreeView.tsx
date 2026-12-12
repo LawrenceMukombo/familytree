@@ -517,6 +517,7 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
         <RelationshipConfirmModal
           sourcePerson={proposedRel.source}
           targetPerson={proposedRel.target}
+          existingRelationships={relationships}
           onConfirm={async (data) => {
             const res = await apiRequest<{ relationship?: { id: string } }>(
               `/api/trees/${activeTree.id}/relationships`,
@@ -892,6 +893,7 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
 
       {printModalOpen && (
         <PrintTreeModal
+          treeId={activeTree.id}
           treeName={activeTree.name}
           preparedBy={user?.displayName}
           people={people}

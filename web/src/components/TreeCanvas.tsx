@@ -957,12 +957,12 @@ export function TreeCanvas({
                         src={resolveApiUrl(`/api/trees/${treeId}/media/${person.profilePhotoId}/content`)}
                         alt=""
                         style={{
-                          width: 34,
-                          height: 34,
+                          width: 56,
+                          height: 56,
                           borderRadius: '50%',
                           objectFit: 'cover',
                           flexShrink: 0,
-                          border: `2px solid ${colorByGeneration ? genStyle.border : 'var(--border)'}`,
+                          border: `2.5px solid ${isDeceased ? '#dc2626' : colorByGeneration ? genStyle.border : 'var(--border)'}`,
                         }}
                       />
                     )}

@@ -554,10 +554,16 @@ router.post('/relationships', requireAuth, requireTreeRole('editor'), async (req
     const personBId = String(req.body?.personBId || '');
     const type = String(req.body?.type || '') as RelationshipType;
 
-    const peopleRes = await db.query<{ id: string; birth_date: UncertainDate }>(
-      'SELECT id, birth_date FROM people WHERE tree_id = $1 AND id IN ($2, $3) AND deleted_at IS NULL',
-      [treeId, personAId, personBId]
-    );
+    const [peopleRes, existingRelsRes] = await Promise.all([
+      db.query<{ id: string; display_name: string; birth_date: UncertainDate; death_date: UncertainDate }>(
+        'SELECT id, display_name, birth_date, death_date FROM people WHERE tree_id = $1 AND id IN ($2, $3) AND deleted_at IS NULL',
+        [treeId, personAId, personBId]
+      ),
+      db.query<{ person_a_id: string; person_b_id: string; type: RelationshipType }>(
+        'SELECT person_a_id, person_b_id, type FROM relationships WHERE tree_id = $1 AND deleted_at IS NULL',
+        [treeId]
+      ),
+    ]);
     if (peopleRes.rows.length < 2) {
       res.status(404).json({ success: false, message: 'Both people must exist in this family tree.', code: 'PEOPLE_NOT_FOUND' });
       return;
@@ -565,7 +571,17 @@ router.post('/relationships', requireAuth, requireTreeRole('editor'), async (req
 
     const pA = peopleRes.rows.find((p) => p.id === personAId);
     const pB = peopleRes.rows.find((p) => p.id === personBId);
-    const check = validateRelationship(personAId, personBId, type, pA?.birth_date, pB?.birth_date);
+    const check = validateRelationship(personAId, personBId, type, pA?.birth_date, pB?.birth_date, {
+      personADeath: pA?.death_date,
+      personBDeath: pB?.death_date,
+      personAName: pA?.display_name,
+      personBName: pB?.display_name,
+      existingRelationships: existingRelsRes.rows.map((r) => ({
+        personAId: r.person_a_id,
+        personBId: r.person_b_id,
+        type: r.type,
+      })),
+    });
     if (!check.valid) {
       res.status(400).json({ success: false, message: check.error, code: 'INVALID_RELATIONSHIP' });
       return;
