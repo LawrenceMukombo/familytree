@@ -401,6 +401,93 @@ router.post('/people/reorder', requireAuth, requireTreeRole('editor'), async (re
   }
 });
 
+// Smart bulk soft-delete for a person, family/branch, or entire generation (saves automatic safety backup first!)
+router.post('/people/bulk-delete', requireAuth, requireTreeRole('admin'), async (req: AuthenticatedRequest, res) => {
+  try {
+    const treeId = String(req.params.treeId);
+    const rawIds = Array.isArray(req.body?.personIds)
+      ? Array.from(new Set(req.body.personIds.map((id: unknown) => String(id).trim()).filter(Boolean)))
+      : [];
+    const scopeLabel = String(req.body?.scopeLabel || `${rawIds.length} selected people`).slice(0, 100);
+
+    if (rawIds.length === 0) {
+      res.status(400).json({ success: false, message: 'Select at least one person to remove.', code: 'EMPTY_SELECTION' });
+      return;
+    }
+
+    const db = await getDb();
+
+    // 1. Automatic pre-delete safety backup snapshot (Owner can 1-click restore from Settings!)
+    const [allPeople, allRels, allEvents, allStories, allSources, allCf] = await Promise.all([
+      db.query('SELECT * FROM people WHERE tree_id = $1 AND deleted_at IS NULL', [treeId]),
+      db.query('SELECT * FROM relationships WHERE tree_id = $1 AND deleted_at IS NULL', [treeId]),
+      db.query('SELECT * FROM life_events WHERE tree_id = $1', [treeId]),
+      db.query('SELECT * FROM stories WHERE tree_id = $1 AND deleted_at IS NULL', [treeId]),
+      db.query('SELECT * FROM sources WHERE tree_id = $1', [treeId]),
+      db.query('SELECT * FROM custom_field_definitions WHERE tree_id = $1', [treeId]),
+    ]);
+
+    const backupId = `bkp_${crypto.randomUUID()}`;
+    await db.query(
+      'INSERT INTO tree_backups (id, tree_id, created_by, label, snapshot) VALUES ($1, $2, $3, $4, $5::jsonb)',
+      [
+        backupId,
+        treeId,
+        req.user!.id,
+        `Auto-backup before removing ${scopeLabel} (${new Date().toISOString().slice(0, 16)})`,
+        JSON.stringify({
+          people: allPeople.rows,
+          relationships: allRels.rows,
+          events: allEvents.rows,
+          stories: allStories.rows,
+          sources: allSources.rows,
+          customFields: allCf.rows,
+        }),
+      ]
+    );
+
+    // 2. Soft-delete selected people and all relationships touching them (never hard-delete!)
+    let deletedPeopleCount = 0;
+    let deletedRelationshipsCount = 0;
+    for (const pid of rawIds) {
+      const pRes = await db.query(
+        'UPDATE people SET deleted_at = NOW(), updated_by = $1, updated_at = NOW() WHERE id = $2 AND tree_id = $3 AND deleted_at IS NULL',
+        [req.user!.id, pid, treeId]
+      );
+      if ((pRes.rowCount ?? 0) > 0) deletedPeopleCount += 1;
+
+      const rRes = await db.query(
+        'UPDATE relationships SET deleted_at = NOW(), updated_at = NOW() WHERE tree_id = $1 AND deleted_at IS NULL AND (person_a_id = $2 OR person_b_id = $2)',
+        [treeId, pid]
+      );
+      deletedRelationshipsCount += rRes.rowCount ?? 0;
+    }
+
+    await recordAuditEvent({
+      treeId,
+      actorId: req.user!.id,
+      action: 'people.bulk_deleted',
+      entityType: 'family_tree',
+      entityId: treeId,
+      metadata: {
+        scopeLabel,
+        safetyBackupId: backupId,
+        deletedPeopleCount,
+        deletedRelationshipsCount,
+        personIds: rawIds,
+      },
+    });
+
+    res.json({
+      success: true,
+      message: `Removed ${deletedPeopleCount} ${deletedPeopleCount === 1 ? 'person' : 'people'} (${scopeLabel}) and unlinked ${deletedRelationshipsCount} relationship(s). An automatic safety backup was saved so you can restore anytime.`,
+      data: { deletedPeopleCount, deletedRelationshipsCount, safetyBackupId: backupId },
+    });
+  } catch {
+    res.status(500).json({ success: false, message: 'Unable to remove selected people.', code: 'BULK_DELETE_ERROR' });
+  }
+});
+
 router.delete('/people/:personId', requireAuth, requireTreeRole('editor'), async (req: AuthenticatedRequest, res) => {
   try {
     const db = await getDb();

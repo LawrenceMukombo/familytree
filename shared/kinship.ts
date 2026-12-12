@@ -97,9 +97,10 @@ export function computeKinship(
     } else if (r.type === 'partner' || r.type === 'spouse') {
       adj.get(r.personAId)?.push({ to: r.personBId, direction: 'partner', label: lbl });
       adj.get(r.personBId)?.push({ to: r.personAId, direction: 'partner', label: lbl });
-    } else if (r.type === 'sibling') {
-      adj.get(r.personAId)?.push({ to: r.personBId, direction: 'sibling', label: 'Sibling of' });
-      adj.get(r.personBId)?.push({ to: r.personAId, direction: 'sibling', label: 'Sibling of' });
+    } else if (r.type === 'sibling' || r.type === 'twin') {
+      const sLbl = r.type === 'twin' ? 'Twin of' : 'Sibling of';
+      adj.get(r.personAId)?.push({ to: r.personBId, direction: 'sibling', label: sLbl });
+      adj.get(r.personBId)?.push({ to: r.personAId, direction: 'sibling', label: sLbl });
     } else {
       adj.get(r.personAId)?.push({ to: r.personBId, direction: 'other', label: lbl });
       adj.get(r.personBId)?.push({ to: r.personAId, direction: 'other', label: lbl });
@@ -138,7 +139,10 @@ export function computeKinship(
     const isSpouse = foundSteps[0].label.toLowerCase().includes('spouse');
     finalLabel = isSpouse ? genderPick(personA, 'Husband', 'Wife', 'Spouse') : 'Partner';
   } else if (dirs.length === 1 && dirs[0] === 'sibling') {
-    finalLabel = genderPick(personA, 'Brother', 'Sister', 'Sibling');
+    const isTwin = foundSteps[0].label.toLowerCase().includes('twin');
+    finalLabel = isTwin
+      ? genderPick(personA, 'Twin Brother', 'Twin Sister', 'Twin')
+      : genderPick(personA, 'Brother', 'Sister', 'Sibling');
   } else if (dirs.every((d) => d === 'up' || d === 'down' || d === 'sibling')) {
     // Pure bloodline / adoptive lineage path:
     // Verify it is a clean ascent (up*) then optional sibling then descent (down*)

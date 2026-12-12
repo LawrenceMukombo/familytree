@@ -14,7 +14,7 @@ export interface LayoutNode {
 
 export interface FamilyConnector {
   id: string;
-  kind: 'partner' | 'parent_child' | 'sibling' | 'other';
+  kind: 'partner' | 'parent_child' | 'sibling' | 'twin' | 'other';
   x1: number;
   y1: number;
   x2: number;
@@ -106,12 +106,14 @@ export function computeGenealogyLayout(params: {
   const parentsOf = new Map<string, Set<string>>();
   const childrenOf = new Map<string, Set<string>>();
   const partnersOf = new Map<string, Set<string>>();
+  const twinsOf = new Map<string, Set<string>>();
   const partnerRelMap = new Map<string, Relationship>();
 
   for (const p of people) {
     parentsOf.set(p.id, new Set());
     childrenOf.set(p.id, new Set());
     partnersOf.set(p.id, new Set());
+    twinsOf.set(p.id, new Set());
   }
 
   for (const r of relationships) {
@@ -124,6 +126,9 @@ export function computeGenealogyLayout(params: {
       partnersOf.get(r.personBId)!.add(r.personAId);
       const pairKey = [r.personAId, r.personBId].sort().join('|');
       partnerRelMap.set(pairKey, r);
+    } else if (r.type === 'twin') {
+      twinsOf.get(r.personAId)!.add(r.personBId);
+      twinsOf.get(r.personBId)!.add(r.personAId);
     }
   }
 
@@ -217,7 +222,7 @@ export function computeGenealogyLayout(params: {
       .sort(compareByBirthOrder);
   };
 
-  // Helper: get combined visible children of a unit (person + partners), sorted by birth order
+  // Helper: get combined visible children of a unit (person + partners), sorted by birth order with twins kept adjacent
   const getUnitChildren = (unitIds: string[], exclude: Set<string>): Person[] => {
     const childSet = new Set<string>();
     for (const uid of unitIds) {
@@ -227,9 +232,28 @@ export function computeGenealogyLayout(params: {
         }
       }
     }
-    return Array.from(childSet)
+    const sorted = Array.from(childSet)
       .map((id) => personMap.get(id)!)
       .sort(compareByBirthOrder);
+
+    // Keep twin pairs immediately adjacent in sibling order
+    const grouped: Person[] = [];
+    const seen = new Set<string>();
+    for (const child of sorted) {
+      if (seen.has(child.id)) continue;
+      seen.add(child.id);
+      grouped.push(child);
+      for (const twinId of twinsOf.get(child.id) || []) {
+        if (childSet.has(twinId) && !seen.has(twinId)) {
+          const twinPerson = personMap.get(twinId);
+          if (twinPerson) {
+            seen.add(twinId);
+            grouped.push(twinPerson);
+          }
+        }
+      }
+    }
+    return grouped;
   };
 
   // Recursive subtree layout returning width consumed
@@ -505,6 +529,20 @@ export function computeGenealogyLayout(params: {
           relationship: r,
         });
       }
+    } else if (r.type === 'twin') {
+      const left = na.x <= nb.x ? na : nb;
+      const right = na.x <= nb.x ? nb : na;
+      connectors.push({
+        id: r.id,
+        kind: 'twin',
+        x1: left.x + CARD_WIDTH / 2,
+        y1: left.y,
+        x2: right.x + CARD_WIDTH / 2,
+        y2: right.y,
+        midY: Math.min(left.y, right.y) - 24,
+        label: 'Twins',
+        relationship: r,
+      });
     } else if (r.type === 'sibling') {
       const left = na.x <= nb.x ? na : nb;
       const right = na.x <= nb.x ? nb : na;

@@ -38,6 +38,7 @@ export type RelationshipType =
   | 'partner'
   | 'spouse'
   | 'sibling'
+  | 'twin'
   | 'unknown'
   | 'disputed';
 

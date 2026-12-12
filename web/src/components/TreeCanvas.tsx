@@ -121,12 +121,14 @@ export function TreeCanvas({
     const parentsMap = new Map<string, Set<string>>();
     const childrenMap = new Map<string, Set<string>>();
     const explicitSiblingsMap = new Map<string, Set<string>>();
+    const twinsMap = new Map<string, Set<string>>();
     const partnersMap = new Map<string, Set<string>>();
 
     for (const p of people) {
       parentsMap.set(p.id, new Set());
       childrenMap.set(p.id, new Set());
       explicitSiblingsMap.set(p.id, new Set());
+      twinsMap.set(p.id, new Set());
       partnersMap.set(p.id, new Set());
     }
 
@@ -137,13 +139,18 @@ export function TreeCanvas({
       } else if (r.type === 'sibling') {
         explicitSiblingsMap.get(r.personAId)?.add(r.personBId);
         explicitSiblingsMap.get(r.personBId)?.add(r.personAId);
+      } else if (r.type === 'twin') {
+        explicitSiblingsMap.get(r.personAId)?.add(r.personBId);
+        explicitSiblingsMap.get(r.personBId)?.add(r.personAId);
+        twinsMap.get(r.personAId)?.add(r.personBId);
+        twinsMap.get(r.personBId)?.add(r.personAId);
       } else if (r.type === 'partner' || r.type === 'spouse') {
         partnersMap.get(r.personAId)?.add(r.personBId);
         partnersMap.get(r.personBId)?.add(r.personAId);
       }
     }
 
-    const result = new Map<string, { siblings: number; children: number; partners: number }>();
+    const result = new Map<string, { siblings: number; children: number; partners: number; twins: number }>();
     for (const p of people) {
       const sibSet = new Set<string>(explicitSiblingsMap.get(p.id) || []);
       for (const parentId of parentsMap.get(p.id) || []) {
@@ -155,6 +162,7 @@ export function TreeCanvas({
         siblings: sibSet.size,
         children: childrenMap.get(p.id)?.size || 0,
         partners: partnersMap.get(p.id)?.size || 0,
+        twins: twinsMap.get(p.id)?.size || 0,
       });
     }
     return result;
@@ -498,6 +506,36 @@ export function TreeCanvas({
               </span>
             );
           })}
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              padding: '2px 8px',
+              borderRadius: 999,
+              background: '#fee2e2',
+              border: '1.5px solid #dc2626',
+              color: '#991b1b',
+              fontWeight: 700,
+            }}
+          >
+            Deceased
+          </span>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              padding: '2px 8px',
+              borderRadius: 999,
+              background: '#f3e8ff',
+              border: '1.5px solid #7c3aed',
+              color: '#6d28d9',
+              fontWeight: 700,
+            }}
+          >
+            Twins
+          </span>
         </div>
       )}
 
@@ -752,6 +790,27 @@ export function TreeCanvas({
                 );
               }
 
+              if (c.kind === 'twin') {
+                const mx = (c.x1 + c.x2) / 2;
+                const archY = Math.min(c.y1, c.y2) - 28;
+                const twinPath = `M ${c.x1} ${c.y1} Q ${mx} ${archY - 12}, ${c.x2} ${c.y2}`;
+                return (
+                  <g
+                    key={c.id}
+                    style={{ pointerEvents: 'auto', cursor: 'pointer' }}
+                    onClick={handleConnectorClick}
+                  >
+                    <title>Click to edit or disconnect Twin pairing</title>
+                    <path d={twinPath} fill="none" stroke="transparent" strokeWidth={18} />
+                    <path d={twinPath} fill="none" stroke="#7c3aed" strokeWidth={3} strokeLinecap="round" />
+                    <rect x={mx - 30} y={archY - 11} width="60" height="19" rx="9.5" fill="#f3e8ff" stroke="#7c3aed" strokeWidth="1.5" />
+                    <text x={mx} y={archY + 2} textAnchor="middle" fontSize="10" fontWeight="700" fill="#6d28d9">
+                      Twins
+                    </text>
+                  </g>
+                );
+              }
+
               const mx = (c.x1 + c.x2) / 2;
               const my = (c.y1 + c.y2) / 2;
               return (
@@ -793,6 +852,7 @@ export function TreeCanvas({
                 person.aliases.some((a) => a.toLowerCase().includes(normalizedQuery)));
             const isCollapsed = collapsedIds.has(person.id);
             const genStyle = getGenerationStyle(node.generation);
+            const isDeceased = person.lifeStatus === 'deceased';
 
             return (
               <div
@@ -802,13 +862,21 @@ export function TreeCanvas({
                   left: pos.x,
                   top: pos.y,
                   width: CARD_WIDTH,
+                  borderWidth: isDeceased ? 2 : 1,
+                  borderColor: isDeceased ? '#dc2626' : undefined,
                   borderTopWidth: 5,
-                  borderTopColor: colorByGeneration ? genStyle.border : 'var(--primary)',
+                  borderTopColor: isDeceased
+                    ? '#dc2626'
+                    : colorByGeneration
+                      ? genStyle.border
+                      : 'var(--primary)',
                   background: isDropTarget
                     ? 'var(--accent-soft)'
-                    : colorByGeneration && isSelected
-                      ? genStyle.soft
-                      : 'var(--surface)',
+                    : isDeceased
+                      ? '#fff1f2'
+                      : colorByGeneration && isSelected
+                        ? genStyle.soft
+                        : 'var(--surface)',
                 }}
                 role="button"
                 tabIndex={0}
@@ -870,13 +938,26 @@ export function TreeCanvas({
                 </div>
 
                 <div className="person-node-meta" style={{ marginTop: 4 }}>
-                  <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                     <strong>{person.sexGender || 'Gender N/A'}</strong> ·{' '}
-                    {person.lifeStatus === 'living'
-                      ? 'Living'
-                      : person.lifeStatus === 'deceased'
-                        ? 'Deceased'
-                        : 'Status unknown'}
+                    {isDeceased ? (
+                      <span
+                        className="badge"
+                        style={{
+                          fontSize: '0.68rem',
+                          background: '#fee2e2',
+                          color: '#991b1b',
+                          borderColor: '#dc2626',
+                          fontWeight: 700,
+                        }}
+                      >
+                        Deceased
+                      </span>
+                    ) : person.lifeStatus === 'living' ? (
+                      'Living'
+                    ) : (
+                      'Status unknown'
+                    )}
                     {(() => {
                       const ageTxt = computeAgeLabel(person.birthDate, person.deathDate, person.lifeStatus);
                       return ageTxt ? ` · ${ageTxt}` : '';
@@ -896,9 +977,23 @@ export function TreeCanvas({
                 </div>
 
                 {(() => {
-                  const counts = personCounts.get(person.id) || { siblings: 0, children: 0, partners: 0 };
+                  const counts = personCounts.get(person.id) || { siblings: 0, children: 0, partners: 0, twins: 0 };
                   return (
                     <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 6 }}>
+                      {counts.twins > 0 && (
+                        <span
+                          className="badge"
+                          style={{
+                            fontSize: '0.7rem',
+                            background: '#f3e8ff',
+                            color: '#6d28d9',
+                            borderColor: '#7c3aed',
+                            fontWeight: 700,
+                          }}
+                        >
+                          Twin
+                        </span>
+                      )}
                       <span className="badge" style={{ fontSize: '0.7rem' }}>
                         {counts.siblings} {counts.siblings === 1 ? 'sibling' : 'siblings'}
                       </span>

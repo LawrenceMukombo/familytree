@@ -1,0 +1,269 @@
+import React, { useMemo, useState } from 'react';
+import type { Person, Relationship } from '@shared/types';
+import type { TreeLayoutMode } from '@shared/treeLayout';
+import {
+  PAPER_SIZES_MM,
+  renderTreePosterSvg,
+  type PaperOrientation,
+  type PaperSizeKey,
+} from '@shared/treePrintRenderer';
+
+export function PrintTreeModal({
+  treeName,
+  preparedBy,
+  people,
+  relationships,
+  initialLayoutMode,
+  onClose,
+}: {
+  treeName: string;
+  preparedBy?: string;
+  people: Person[];
+  relationships: Relationship[];
+  initialLayoutMode: TreeLayoutMode;
+  onClose: () => void;
+}) {
+  const [paperSize, setPaperSize] = useState<PaperSizeKey>('A0');
+  const [orientation, setOrientation] = useState<PaperOrientation>('landscape');
+  const [layoutMode, setLayoutMode] = useState<TreeLayoutMode>(initialLayoutMode);
+  const [colorByGeneration, setColorByGeneration] = useState(true);
+  const [subtitle, setSubtitle] = useState('Private Family Lineage, Heritage & Generations');
+  const [footerNote, setFooterNote] = useState('Preserved with care for current and future generations.');
+  const [exportingPng, setExportingPng] = useState(false);
+
+  const poster = useMemo(
+    () =>
+      renderTreePosterSvg({
+        treeName,
+        subtitle,
+        footerNote,
+        preparedBy,
+        paperSize,
+        orientation,
+        layoutMode,
+        colorByGeneration,
+        people,
+        relationships,
+      }),
+    [treeName, subtitle, footerNote, preparedBy, paperSize, orientation, layoutMode, colorByGeneration, people, relationships]
+  );
+
+  const handlePrintVectorPdf = () => {
+    const win = window.open('', '_blank', 'noopener,noreferrer,width=1200,height=860');
+    if (!win) {
+      window.alert('Please allow pop-ups for this site to open the high-resolution print view.');
+      return;
+    }
+    win.document.open();
+    win.document.write(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>${treeName} — ${paperSize} High-Resolution Poster</title>
+  <style>
+    @page { size: ${poster.widthMm}mm ${poster.heightMm}mm; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #1e293b; width: 100%; height: 100%; }
+    .toolbar {
+      position: fixed; top: 12px; right: 12px; z-index: 10; display: flex; gap: 8px;
+      background: rgba(15, 23, 42, 0.9); padding: 10px 14px; border-radius: 10px; color: #fff;
+      font-family: system-ui, sans-serif; align-items: center;
+    }
+    .toolbar button {
+      background: #10b981; color: #fff; border: none; border-radius: 6px; padding: 8px 14px;
+      font-weight: 700; cursor: pointer; font-size: 14px;
+    }
+    .page-wrap {
+      width: 100%; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    svg { width: 100%; height: auto; max-width: ${poster.widthMm}mm; background: #fff; box-shadow: 0 20px 60px rgba(0,0,0,0.45); }
+    @media print {
+      html, body { background: #fff; }
+      .toolbar { display: none !important; }
+      .page-wrap { padding: 0; display: block; }
+      svg { width: ${poster.widthMm}mm; height: ${poster.heightMm}mm; max-width: none; box-shadow: none; display: block; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span><strong>${paperSize} ${orientation}</strong> (${poster.widthMm}×${poster.heightMm} mm Vector)</span>
+    <button onclick="window.print()">Print / Save as PDF</button>
+  </div>
+  <div class="page-wrap">${poster.svg}</div>
+</body>
+</html>`);
+    win.document.close();
+  };
+
+  const handleDownloadSvg = () => {
+    const blob = new Blob([poster.svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${treeName.replace(/[^a-z0-9-_]+/gi, '_')}_${paperSize}_${orientation}_vector.svg`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadUltraHdPng = () => {
+    setExportingPng(true);
+    try {
+      const svgBlob = new Blob([poster.svg], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(svgBlob);
+      const img = new Image();
+      img.onload = () => {
+        // Ultra-HD target (up to 5600px on the longest edge while staying safe for browser canvas limits)
+        const maxEdge = paperSize === 'A0' || paperSize === 'A1' ? 5600 : 4096;
+        const aspect = poster.viewWidth / poster.viewHeight;
+        const cw = aspect >= 1 ? maxEdge : Math.round(maxEdge * aspect);
+        const ch = aspect >= 1 ? Math.round(maxEdge / aspect) : maxEdge;
+        const canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#FCFBF7';
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(img, 0, 0, cw, ch);
+          canvas.toBlob((pngBlob) => {
+            if (pngBlob) {
+              const pngUrl = URL.createObjectURL(pngBlob);
+              const a = document.createElement('a');
+              a.href = pngUrl;
+              a.download = `${treeName.replace(/[^a-z0-9-_]+/gi, '_')}_${paperSize}_${orientation}_UltraHD.png`;
+              a.click();
+              URL.revokeObjectURL(pngUrl);
+            }
+            URL.revokeObjectURL(url);
+            setExportingPng(false);
+          }, 'image/png');
+        } else {
+          URL.revokeObjectURL(url);
+          setExportingPng(false);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        setExportingPng(false);
+      };
+      img.src = url;
+    } catch {
+      setExportingPng(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="print-studio-title">
+      <div className="modal-panel" style={{ maxWidth: 960, width: '96%' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div>
+            <h2 id="print-studio-title" style={{ margin: 0 }}>High-Resolution Poster &amp; Print Studio (A4 – A0)</h2>
+            <p className="help-text" style={{ margin: '4px 0 0 0' }}>
+              Generates infinite-sharpness Vector SVG &amp; PDF posters with archival headers, color-coded generations, red deceased cards, twin bridges, and footers — razor-sharp even on full A0 wall posters.
+            </p>
+          </div>
+          <button type="button" className="btn btn-sm" onClick={onClose}>Close</button>
+        </div>
+
+        <div className="grid-2" style={{ marginTop: 12 }}>
+          <div className="field-group">
+            <label htmlFor="pr-size">Paper Size</label>
+            <select
+              id="pr-size"
+              className="select"
+              value={paperSize}
+              onChange={(e) => setPaperSize(e.target.value as PaperSizeKey)}
+            >
+              {(Object.keys(PAPER_SIZES_MM) as PaperSizeKey[]).map((k) => (
+                <option key={k} value={k}>
+                  {PAPER_SIZES_MM[k].label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field-group">
+            <label htmlFor="pr-orient">Orientation</label>
+            <select
+              id="pr-orient"
+              className="select"
+              value={orientation}
+              onChange={(e) => setOrientation(e.target.value as PaperOrientation)}
+            >
+              <option value="landscape">Landscape (Wide — Best for Family Trees)</option>
+              <option value="portrait">Portrait (Tall)</option>
+            </select>
+          </div>
+          <div className="field-group">
+            <label htmlFor="pr-layout">Tree Layout</label>
+            <select
+              id="pr-layout"
+              className="select"
+              value={layoutMode}
+              onChange={(e) => setLayoutMode(e.target.value as TreeLayoutMode)}
+            >
+              <option value="top_down">Top-Down Hierarchy</option>
+              <option value="living_tree">Living Tree (Botanical)</option>
+              <option value="left_to_right">Left-to-Right Pedigree</option>
+              <option value="radial">Radial Canopy</option>
+            </select>
+          </div>
+          <div className="field-group" style={{ display: 'flex', alignItems: 'center', paddingTop: 22 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input
+                type="checkbox"
+                checked={colorByGeneration}
+                onChange={(e) => setColorByGeneration(e.target.checked)}
+              />
+              Color-code cards by generation (Deceased always Red)
+            </label>
+          </div>
+          <div className="field-group">
+            <label htmlFor="pr-sub">Header Subtitle</label>
+            <input id="pr-sub" className="input" value={subtitle} onChange={(e) => setSubtitle(e.target.value)} />
+          </div>
+          <div className="field-group">
+            <label htmlFor="pr-foot">Footer Note</label>
+            <input id="pr-foot" className="input" value={footerNote} onChange={(e) => setFooterNote(e.target.value)} />
+          </div>
+        </div>
+
+        {/* Live Vector Preview */}
+        <div
+          style={{
+            border: '1px solid var(--border)',
+            borderRadius: 10,
+            background: '#1e293b',
+            padding: 12,
+            marginBottom: 14,
+            maxHeight: 360,
+            overflow: 'auto',
+            textAlign: 'center',
+          }}
+        >
+          <div
+            style={{ width: '100%', maxWidth: 860, margin: '0 auto' }}
+            dangerouslySetInnerHTML={{
+              __html: poster.svg.replace(
+                /<svg([^>]*)>/,
+                '<svg$1 style="width:100%;height:auto;display:block;border-radius:6px;">'
+              ),
+            }}
+          />
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <button type="button" className="btn btn-primary" onClick={handlePrintVectorPdf}>
+            Print / Save as Vector PDF ({paperSize})
+          </button>
+          <button type="button" className="btn" onClick={handleDownloadSvg}>
+            Download Print-Shop Vector SVG (.svg)
+          </button>
+          <button type="button" className="btn" disabled={exportingPng} onClick={handleDownloadUltraHdPng}>
+            {exportingPng ? 'Rendering Ultra-HD PNG…' : `Download Ultra-HD PNG (${paperSize})`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { Person, Relationship, RelationshipStatus, RelationshipType } from '@shared/types';
 import { PARENT_LIKE_TYPES, relationshipLabel, VALID_RELATIONSHIP_TYPES } from '@shared/validation';
 import { apiRequest } from '../api/client.ts';
+import { useAuth } from '../context/AuthContext.tsx';
 import { useTree } from '../context/TreeContext.tsx';
 import { listCachedTreeSnapshots } from '../offline/db.ts';
 import { TreeCanvas } from '../components/TreeCanvas.tsx';
@@ -9,8 +10,12 @@ import { AddPersonModal } from '../components/AddPersonModal.tsx';
 import { RelationshipConfirmModal } from '../components/RelationshipConfirmModal.tsx';
 import { PersonProfileDrawer } from '../components/PersonProfileDrawer.tsx';
 import { ArrangeChildrenModal } from '../components/ArrangeChildrenModal.tsx';
+import { PrintTreeModal } from '../components/PrintTreeModal.tsx';
+import { SmartDeleteModal } from '../components/SmartDeleteModal.tsx';
+import type { TreeLayoutMode } from '@shared/treeLayout';
 
 export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
+  const { user } = useAuth();
   const { activeTree, people, relationships, refreshTrees, selectTree, refreshTreeData, pushUndo } = useTree();
   const [searchQuery, setSearchQuery] = useState('');
   const [focusPersonId, setFocusPersonId] = useState<string | null>(null);
@@ -34,6 +39,8 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
   const [branchMaxDown, setBranchMaxDown] = useState(0);
   const [branchSaving, setBranchSaving] = useState(false);
   const [arrangeParent, setArrangeParent] = useState<Person | null>(null);
+  const [printModalOpen, setPrintModalOpen] = useState(false);
+  const [smartDeleteOpen, setSmartDeleteOpen] = useState(false);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [joinPreview, setJoinPreview] = useState<{ treeName: string; role: string } | null>(null);
   const [joinStatus, setJoinStatus] = useState<string | null>(null);
@@ -388,6 +395,26 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
             }}
           >
             Rename / Edit Tree
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="btn"
+          title="Print or export high-resolution vector poster up to A0 paper size"
+          onClick={() => setPrintModalOpen(true)}
+        >
+          Print / A0 Poster
+        </button>
+
+        {(role === 'owner' || role === 'admin') && people.length > 0 && (
+          <button
+            type="button"
+            className="btn btn-danger"
+            title="Safely remove a person, family branch, or entire generation (auto-backup saved first)"
+            onClick={() => setSmartDeleteOpen(true)}
+          >
+            Smart Remove
           </button>
         )}
 
@@ -821,6 +848,36 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
           person={people.find((p) => p.id === profilePerson.id) || profilePerson}
           role={role}
           onClose={() => setProfilePerson(null)}
+        />
+      )}
+
+      {printModalOpen && (
+        <PrintTreeModal
+          treeName={activeTree.name}
+          preparedBy={user?.displayName}
+          people={people}
+          relationships={relationships}
+          initialLayoutMode={
+            ((localStorage.getItem('kw_layout_mode') as TreeLayoutMode) || 'top_down')
+          }
+          onClose={() => setPrintModalOpen(false)}
+        />
+      )}
+
+      {smartDeleteOpen && (
+        <SmartDeleteModal
+          treeId={activeTree.id}
+          treeName={activeTree.name}
+          people={people}
+          relationships={relationships}
+          initialPersonId={focusPersonId || people[0]?.id || null}
+          onCompleted={async (message) => {
+            setSmartDeleteOpen(false);
+            setProfilePerson(null);
+            setBanner(message);
+            await refreshTreeData();
+          }}
+          onClose={() => setSmartDeleteOpen(false)}
         />
       )}
     </div>

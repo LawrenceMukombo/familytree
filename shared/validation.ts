@@ -34,6 +34,7 @@ export const VALID_RELATIONSHIP_TYPES: readonly RelationshipType[] = [
   'partner',
   'spouse',
   'sibling',
+  'twin',
   'unknown',
   'disputed',
 ] as const;
@@ -406,6 +407,7 @@ export function relationshipLabel(type: RelationshipType): string {
     partner: 'Partner',
     spouse: 'Spouse',
     sibling: 'Sibling',
+    twin: 'Twin',
     unknown: 'Unknown Relationship',
     disputed: 'Disputed Relationship',
   };

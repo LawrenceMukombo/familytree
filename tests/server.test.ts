@@ -583,4 +583,37 @@ test('end-to-end family tree workflow: auth, RBAC, relationships, custom fields,
   assert.equal((jsonMerge.json.data as { addedPeople: number }).addedPeople, 1);
   assert.equal((jsonMerge.json.data as { skippedPeople: number }).skippedPeople, 1);
   assert.equal((jsonMerge.json.data as { addedRels: number }).addedRels, 1);
+
+  // 24. Twin pairing + Smart Bulk-Delete with automatic pre-delete safety backup
+  const twinA = await req(`/api/trees/${treeId}/people`, {
+    method: 'POST',
+    token: ownerToken,
+    body: { displayName: 'Twin One', lifeStatus: 'living' },
+  });
+  const twinB = await req(`/api/trees/${treeId}/people`, {
+    method: 'POST',
+    token: ownerToken,
+    body: { displayName: 'Twin Two', lifeStatus: 'deceased' },
+  });
+  assert.equal(twinA.status, 201);
+  assert.equal(twinB.status, 201);
+  const twinAId = (twinA.json.data as { person: { id: string } }).person.id;
+  const twinBId = (twinB.json.data as { person: { id: string } }).person.id;
+
+  const twinPair = await req(`/api/trees/${treeId}/relationships`, {
+    method: 'POST',
+    token: ownerToken,
+    body: { personAId: twinAId, personBId: twinBId, type: 'twin', status: 'active', confidence: 'verified' },
+  });
+  assert.equal(twinPair.status, 201);
+
+  const bulkDel = await req(`/api/trees/${treeId}/people/bulk-delete`, {
+    method: 'POST',
+    token: ownerToken,
+    body: { personIds: [twinAId, twinBId], scopeLabel: 'Twin Pair Test' },
+  });
+  assert.equal(bulkDel.status, 200);
+  const bulkData = bulkDel.json.data as { deletedPeopleCount: number; safetyBackupId: string };
+  assert.equal(bulkData.deletedPeopleCount, 2);
+  assert.ok(bulkData.safetyBackupId);
 });
