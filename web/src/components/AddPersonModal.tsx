@@ -40,6 +40,7 @@ export function AddPersonModal({
   const [deathPrecision, setDeathPrecision] = useState<DatePrecision>('not_applicable');
   const [deathDateText, setDeathDateText] = useState('');
   const [deathPlace, setDeathPlace] = useState('');
+  const [nrcNumber, setNrcNumber] = useState('');
   const [notes, setNotes] = useState('');
   const [photoFiles, setPhotoFiles] = useState<File[]>([]);
   const [stripExif, setStripExif] = useState(true);
@@ -103,6 +104,7 @@ export function AddPersonModal({
           birthPlace,
           deathDate: { precision: effectiveDeathPrec, date: deathDateText || null },
           deathPlace: lifeStatus === 'deceased' ? deathPlace : '',
+          nrcNumber: nrcNumber.trim(),
           notes,
           visibility: 'tree_members',
         },
@@ -115,7 +117,7 @@ export function AddPersonModal({
       const newPerson = res.data.person;
 
       if (connectToId) {
-        const isPeer = ['partner', 'spouse', 'sibling', 'chosen_family', 'unknown', 'disputed'].includes(connectType);
+        const isPeer = ['partner', 'spouse', 'sibling', 'twin', 'chosen_family', 'unknown', 'disputed'].includes(connectType);
         const personAId = isPeer || connectRole === 'new_is_parent' ? newPerson.id : connectToId;
         const personBId = isPeer || connectRole === 'new_is_parent' ? connectToId : newPerson.id;
         await apiRequest(`/api/trees/${treeId}/relationships`, {
@@ -267,6 +269,18 @@ export function AddPersonModal({
               value={birthPlace}
               existingTreePlaces={existingPlaces}
               onChange={setBirthPlace}
+            />
+          </div>
+
+          <div className="field-group">
+            <label htmlFor="ap-nrc">NRC Number (optional)</label>
+            <input
+              id="ap-nrc"
+              className="input"
+              maxLength={40}
+              value={nrcNumber}
+              onChange={(e) => setNrcNumber(e.target.value)}
+              placeholder="e.g. 123456/78/1"
             />
           </div>
 

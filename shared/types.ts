@@ -202,6 +202,7 @@ export interface Person {
   deathDate: UncertainDate;
   deathPlace: string;
   notes: string;
+  nrcNumber?: string;
   birthOrder?: number | null;
   profilePhotoId?: string | null;
   visibility: RecordVisibility;

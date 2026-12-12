@@ -95,6 +95,7 @@ export function PersonProfileDrawer({
   const [deathPrecision, setDeathPrecision] = useState<DatePrecision>(person.deathDate?.precision || 'not_applicable');
   const [deathDateVal, setDeathDateVal] = useState(person.deathDate?.date || '');
   const [deathPlace, setDeathPlace] = useState(person.deathPlace);
+  const [nrcNumber, setNrcNumber] = useState(person.nrcNumber || '');
   const [notes, setNotes] = useState(person.notes);
   const [visibility, setVisibility] = useState<RecordVisibility>(person.visibility);
   const [customValues, setCustomValues] = useState<Record<string, unknown>>(person.customValues || {});
@@ -199,6 +200,7 @@ export function PersonProfileDrawer({
       birthPlace,
       deathDate: { precision: deathPrecision, date: deathDateVal || null },
       deathPlace,
+      nrcNumber: nrcNumber.trim(),
       notes,
       visibility,
       customValues,
@@ -526,6 +528,21 @@ export function PersonProfileDrawer({
               </select>
             </div>
           </div>
+
+          {role !== 'youth' && (
+            <div className="field-group">
+              <label htmlFor="prof-nrc">NRC Number (optional)</label>
+              <input
+                id="prof-nrc"
+                className="input"
+                maxLength={40}
+                disabled={!canEdit && !canSuggest}
+                value={nrcNumber}
+                onChange={(e) => setNrcNumber(e.target.value)}
+                placeholder="e.g. 123456/78/1"
+              />
+            </div>
+          )}
 
           <div className="grid-2">
             <div className="field-group">

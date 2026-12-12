@@ -750,6 +750,7 @@ router.get('/export/csv', requireAuth, requireTreeRole('admin'), async (req: Aut
       'Birth Place',
       'Death Date',
       'Death Place',
+      'NRC Number',
       'Notes',
     ];
     const lines = [headers.map(escapeCsvCell).join(',')];
@@ -772,6 +773,7 @@ router.get('/export/csv', requireAuth, requireTreeRole('admin'), async (req: Aut
           p.birth_place,
           dDate,
           p.death_place,
+          p.nrc_number || '',
           p.notes,
         ]
           .map(escapeCsvCell)
@@ -822,6 +824,7 @@ router.post('/import/csv', requireAuth, requireTreeRole('admin'), async (req: Au
     const idxBPlace = col('birthplace', 'placeofbirth');
     const idxDDate = col('deathdate', 'dod', 'died');
     const idxDPlace = col('deathplace', 'placeofdeath');
+    const idxNrc = col('nrcnumber', 'nrc', 'nationalid', 'idnumber');
     const idxNotes = col('notes', 'bio', 'biography');
 
     if (idxDisplay < 0 && idxGiven < 0) {
@@ -855,6 +858,7 @@ router.post('/import/csv', requireAuth, requireTreeRole('admin'), async (req: Au
       birthPlace: string;
       deathDate: string;
       deathPlace: string;
+      nrcNumber: string;
       notes: string;
       duplicateWarning: boolean;
       matchedName?: string;
@@ -887,6 +891,7 @@ router.post('/import/csv', requireAuth, requireTreeRole('admin'), async (req: Au
         birthPlace: idxBPlace >= 0 ? (r[idxBPlace] || '').slice(0, 160) : '',
         deathDate: idxDDate >= 0 ? r[idxDDate] || '' : '',
         deathPlace: idxDPlace >= 0 ? (r[idxDPlace] || '').slice(0, 160) : '',
+        nrcNumber: idxNrc >= 0 ? (r[idxNrc] || '').trim().slice(0, 40) : '',
         notes: idxNotes >= 0 ? (r[idxNotes] || '').slice(0, 4000) : '',
         duplicateWarning: Boolean(match),
         matchedName: match,
@@ -900,9 +905,9 @@ router.post('/import/csv', requireAuth, requireTreeRole('admin'), async (req: Au
         await db.query(
           `INSERT INTO people (
              id, tree_id, display_name, given_name, middle_name, other_names, family_name,
-             sex_gender, life_status, birth_date, birth_place, death_date, death_place, notes,
+             sex_gender, life_status, birth_date, birth_place, death_date, death_place, nrc_number, notes,
              visibility, created_by, updated_by
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12::jsonb,$13,$14,'tree_members',$15,$15)`,
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12::jsonb,$13,$14,$15,'tree_members',$16,$16)`,
           [
             `per_${crypto.randomUUID()}`,
             req.params.treeId,
@@ -917,6 +922,7 @@ router.post('/import/csv', requireAuth, requireTreeRole('admin'), async (req: Au
             p.birthPlace,
             JSON.stringify(p.deathDate ? { precision: /^\d{4}-\d{2}-\d{2}$/.test(p.deathDate) ? 'exact' : 'approximate', date: p.deathDate } : { precision: p.lifeStatus === 'deceased' ? 'not_researched' : 'not_applicable' }),
             p.deathPlace,
+            p.nrcNumber,
             p.notes,
             req.user!.id,
           ]

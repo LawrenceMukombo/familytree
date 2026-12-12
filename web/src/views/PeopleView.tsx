@@ -30,7 +30,8 @@ export function PeopleView() {
       !q ||
       p.displayName.toLowerCase().includes(q) ||
       p.aliases.some((a) => a.toLowerCase().includes(q)) ||
-      p.birthPlace.toLowerCase().includes(q);
+      p.birthPlace.toLowerCase().includes(q) ||
+      (p.nrcNumber || '').toLowerCase().includes(q);
     if (!matchesQ) return false;
     if (filter === 'living') return p.lifeStatus === 'living';
     if (filter === 'deceased') return p.lifeStatus === 'deceased';
@@ -63,7 +64,7 @@ export function PeopleView() {
             className="input"
             style={{ maxWidth: 280 }}
             type="search"
-            placeholder="Search names, aliases, places…"
+            placeholder="Search names, aliases, places, NRC…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />

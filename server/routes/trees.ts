@@ -184,9 +184,9 @@ router.post('/import/json', requireAuth, async (req: AuthenticatedRequest, res) 
       await db.query(
         `INSERT INTO people (
            id, tree_id, display_name, given_name, middle_name, other_names, family_name, aliases, sex_gender,
-           life_status, birth_date, birth_place, death_date, death_place, notes, birth_order,
+           life_status, birth_date, birth_place, death_date, death_place, notes, nrc_number, birth_order,
            visibility, custom_values, created_by, updated_by
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11::jsonb,$12,$13::jsonb,$14,$15,$16,$17,$18::jsonb,$19,$19)`,
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11::jsonb,$12,$13::jsonb,$14,$15,$16,$17,$18,$19::jsonb,$20,$20)`,
         [
           newPid,
           newTreeId,
@@ -205,6 +205,7 @@ router.post('/import/json', requireAuth, async (req: AuthenticatedRequest, res) 
           JSON.stringify(p.death_date || p.deathDate || { precision: 'not_applicable' }),
           String(p.death_place || p.deathPlace || ''),
           String(p.notes || ''),
+          String(p.nrc_number || p.nrcNumber || '').trim().slice(0, 40),
           p.birth_order !== undefined && p.birth_order !== null
             ? Number(p.birth_order)
             : p.birthOrder !== undefined && p.birthOrder !== null

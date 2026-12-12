@@ -40,6 +40,7 @@ function mapPersonRow(r: Record<string, unknown>) {
     deathDate: r.death_date || { precision: 'not_applicable' },
     deathPlace: r.death_place || '',
     notes: r.notes || '',
+    nrcNumber: String(r.nrc_number || ''),
     birthOrder: r.birth_order !== null && r.birth_order !== undefined ? Number(r.birth_order) : null,
     profilePhotoId: r.profile_photo_id || null,
     visibility: r.visibility as RecordVisibility,
@@ -175,13 +176,15 @@ router.post('/people', requireAuth, requireTreeRole('editor'), async (req: Authe
         ? Number(req.body.birthOrder)
         : null;
 
+    const nrcNumber = typeof req.body?.nrcNumber === 'string' ? req.body.nrcNumber.trim().slice(0, 40) : '';
+
     const db = await getDb();
     await db.query(
       `INSERT INTO people (
          id, tree_id, display_name, given_name, middle_name, other_names, family_name, aliases, sex_gender,
-         life_status, birth_date, birth_place, death_date, death_place, notes, birth_order,
+         life_status, birth_date, birth_place, death_date, death_place, notes, nrc_number, birth_order,
          visibility, custom_values, created_by, updated_by
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11::jsonb,$12,$13::jsonb,$14,$15,$16,$17,$18::jsonb,$19,$19)`,
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11::jsonb,$12,$13::jsonb,$14,$15,$16,$17,$18,$19::jsonb,$20,$20)`,
       [
         id,
         treeId,
@@ -198,6 +201,7 @@ router.post('/people', requireAuth, requireTreeRole('editor'), async (req: Authe
         JSON.stringify(deathDate),
         String(req.body?.deathPlace || '').slice(0, 200),
         String(req.body?.notes || '').slice(0, 10000),
+        nrcNumber,
         Number.isFinite(birthOrder) ? birthOrder : null,
         visibility,
         JSON.stringify(customValues),
@@ -306,14 +310,17 @@ router.patch('/people/:personId', requireAuth, requireTreeRole('editor'), async 
           : Number(req.body.birthOrder)
         : cur.birthOrder;
 
+    const nextNrcNumber =
+      typeof req.body?.nrcNumber === 'string' ? req.body.nrcNumber.trim().slice(0, 40) : cur.nrcNumber;
+
     await db.query(
       `UPDATE people
        SET display_name = $1, given_name = $2, middle_name = $3, other_names = $4, family_name = $5, aliases = $6::jsonb,
            sex_gender = $7, life_status = $8, birth_date = $9::jsonb, birth_place = $10,
-           death_date = $11::jsonb, death_place = $12, notes = $13, birth_order = $14, visibility = $15,
-           custom_values = $16::jsonb, profile_photo_id = $17, version = version + 1,
-           updated_by = $18, updated_at = NOW()
-       WHERE id = $19 AND tree_id = $20`,
+           death_date = $11::jsonb, death_place = $12, notes = $13, nrc_number = $14, birth_order = $15, visibility = $16,
+           custom_values = $17::jsonb, profile_photo_id = $18, version = version + 1,
+           updated_by = $19, updated_at = NOW()
+       WHERE id = $20 AND tree_id = $21`,
       [
         displayName,
         givenName,
@@ -328,6 +335,7 @@ router.patch('/people/:personId', requireAuth, requireTreeRole('editor'), async 
         JSON.stringify(deathDate),
         typeof req.body?.deathPlace === 'string' ? req.body.deathPlace.slice(0, 200) : cur.deathPlace,
         typeof req.body?.notes === 'string' ? req.body.notes.slice(0, 10000) : cur.notes,
+        nextNrcNumber,
         nextBirthOrder !== null && Number.isFinite(nextBirthOrder) ? nextBirthOrder : null,
         visibility,
         JSON.stringify(mergedCustomValues),
