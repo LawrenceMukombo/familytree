@@ -408,23 +408,6 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
         onSelectPerson={() => {}}
         onOpenProfile={(p) => setProfilePerson(p)}
         onProposeRelationship={(source, target) => {
-          // If both people share a parent, offer to arrange siblings in birth order directly!
-          const sourceParents = new Set(
-            relationships
-              .filter((r) => PARENT_LIKE_TYPES.includes(r.type) && r.personBId === source.id)
-              .map((r) => r.personAId)
-          );
-          const sharedParentId = relationships
-            .filter((r) => PARENT_LIKE_TYPES.includes(r.type) && r.personBId === target.id)
-            .map((r) => r.personAId)
-            .find((pid) => sourceParents.has(pid));
-          if (sharedParentId) {
-            const parent = people.find((p) => p.id === sharedParentId);
-            if (parent) {
-              setArrangeParent(parent);
-              return;
-            }
-          }
           setProposedRel({ source, target });
         }}
         onClickConnector={(rel) => {

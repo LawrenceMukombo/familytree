@@ -57,6 +57,7 @@ export function TreeCanvas({
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
   const [personalPositions, setPersonalPositions] = useState<Record<string, Point>>({});
   const [connectSourceId, setConnectSourceId] = useState<string | null>(null);
+  const [connectTargetPickId, setConnectTargetPickId] = useState<string>('');
   const [colorByGeneration, setColorByGeneration] = useState<boolean>(
     () => localStorage.getItem('kw_gen_colors') !== 'false'
   );
@@ -401,14 +402,72 @@ export function TreeCanvas({
             Save Shared Layout
           </button>
         )}
-        {connectSourceId && (
-          <span className="status-pill warn" role="status">
-            Click a second person to propose a relationship — or press Escape
-            <button type="button" className="btn btn-sm" onClick={() => setConnectSourceId(null)}>
-              Cancel
-            </button>
-          </span>
-        )}
+        {connectSourceId && (() => {
+          const srcPerson = people.find((x) => x.id === connectSourceId);
+          const candidateTargets = people
+            .filter((x) => x.id !== connectSourceId)
+            .sort((a, b) => a.displayName.localeCompare(b.displayName));
+          return (
+            <div
+              className="banner"
+              role="status"
+              style={{
+                width: '100%',
+                marginTop: 6,
+                marginBottom: 0,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                flexWrap: 'wrap',
+                background: 'var(--primary-soft)',
+                borderColor: 'var(--primary)',
+              }}
+            >
+              <span>
+                Connecting <strong>{srcPerson?.displayName || 'person'}</strong> — click any second card on the tree, or pick them here:
+              </span>
+              <select
+                className="select"
+                style={{ width: 'auto', minWidth: 200, minHeight: 34 }}
+                aria-label="Choose second person to connect"
+                value={connectTargetPickId}
+                onChange={(e) => setConnectTargetPickId(e.target.value)}
+              >
+                <option value="">— Select person to relate —</option>
+                {candidateTargets.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.displayName}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!connectTargetPickId}
+                onClick={() => {
+                  const tgt = people.find((x) => x.id === connectTargetPickId);
+                  if (srcPerson && tgt) {
+                    setConnectSourceId(null);
+                    setConnectTargetPickId('');
+                    onProposeRelationship(srcPerson, tgt);
+                  }
+                }}
+              >
+                Relate Now
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setConnectSourceId(null);
+                  setConnectTargetPickId('');
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Generation color legend when enabled */}
@@ -756,6 +815,7 @@ export function TreeCanvas({
                   if (connectSourceId && connectSourceId !== person.id) {
                     const src = people.find((x) => x.id === connectSourceId);
                     setConnectSourceId(null);
+                    setConnectTargetPickId('');
                     if (src) onProposeRelationship(src, person);
                     return;
                   }
@@ -858,21 +918,59 @@ export function TreeCanvas({
                 )}
 
                 <div className="person-node-actions">
-                  <button type="button" className="btn btn-sm" onClick={() => onOpenProfile(person)}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenProfile(person);
+                    }}
+                  >
                     Profile
                   </button>
                   {canEdit && (
                     <>
-                      <button type="button" className="btn btn-sm" onClick={() => onAddRelative(person)}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onAddRelative(person);
+                        }}
+                      >
                         + Relative
                       </button>
                       <button
                         type="button"
-                        className="btn btn-sm"
-                        title="Keyboard & touch alternative to drag-and-drop"
-                        onClick={() => setConnectSourceId(person.id)}
+                        className={`btn btn-sm ${
+                          connectSourceId === person.id
+                            ? 'btn-danger'
+                            : connectSourceId
+                              ? 'btn-primary'
+                              : ''
+                        }`}
+                        title="Connect two people with a relationship"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (connectSourceId === person.id) {
+                            setConnectSourceId(null);
+                            setConnectTargetPickId('');
+                          } else if (connectSourceId) {
+                            const src = people.find((x) => x.id === connectSourceId);
+                            setConnectSourceId(null);
+                            setConnectTargetPickId('');
+                            if (src) onProposeRelationship(src, person);
+                          } else {
+                            setConnectSourceId(person.id);
+                            setConnectTargetPickId('');
+                          }
+                        }}
                       >
-                        Connect
+                        {connectSourceId === person.id
+                          ? 'Cancel'
+                          : connectSourceId
+                            ? '✓ Connect Here'
+                            : 'Connect'}
                       </button>
                     </>
                   )}
@@ -881,7 +979,10 @@ export function TreeCanvas({
                       type="button"
                       className="btn btn-sm"
                       aria-expanded={!isCollapsed}
-                      onClick={() => toggleCollapse(person.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleCollapse(person.id);
+                      }}
                     >
                       {isCollapsed ? `▸ Expand (${node.descendantCount})` : `▾ Collapse (${node.descendantCount})`}
                     </button>
@@ -891,7 +992,10 @@ export function TreeCanvas({
                       type="button"
                       className="btn btn-sm"
                       title="Drag and drop to arrange children in order of birth"
-                      onClick={() => onArrangeChildren(person)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onArrangeChildren(person);
+                      }}
                     >
                       ↕ Order Children
                     </button>
