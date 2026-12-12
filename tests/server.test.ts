@@ -616,4 +616,49 @@ test('end-to-end family tree workflow: auth, RBAC, relationships, custom fields,
   const bulkData = bulkDel.json.data as { deletedPeopleCount: number; safetyBackupId: string };
   assert.equal(bulkData.deletedPeopleCount, 2);
   assert.ok(bulkData.safetyBackupId);
+
+  // 25. Auto-connect all children born to the same parent as siblings
+  const parRes = await req(`/api/trees/${treeId}/people`, {
+    method: 'POST',
+    token: ownerToken,
+    body: { displayName: 'Parent AutoSib', lifeStatus: 'living', birthDate: { precision: 'year_only', date: '1960' } },
+  });
+  const ch1Res = await req(`/api/trees/${treeId}/people`, {
+    method: 'POST',
+    token: ownerToken,
+    body: { displayName: 'Child One AutoSib', lifeStatus: 'living', birthDate: { precision: 'year_only', date: '1985' } },
+  });
+  const ch2Res = await req(`/api/trees/${treeId}/people`, {
+    method: 'POST',
+    token: ownerToken,
+    body: { displayName: 'Child Two AutoSib', lifeStatus: 'living', birthDate: { precision: 'year_only', date: '1988' } },
+  });
+  const parId = (parRes.json.data as { person: { id: string } }).person.id;
+  const ch1Id = (ch1Res.json.data as { person: { id: string } }).person.id;
+  const ch2Id = (ch2Res.json.data as { person: { id: string } }).person.id;
+
+  const link1 = await req(`/api/trees/${treeId}/relationships`, {
+    method: 'POST',
+    token: ownerToken,
+    body: { personAId: parId, personBId: ch1Id, type: 'biological_parent' },
+  });
+  assert.equal(link1.status, 201);
+
+  const link2 = await req(`/api/trees/${treeId}/relationships`, {
+    method: 'POST',
+    token: ownerToken,
+    body: { personAId: parId, personBId: ch2Id, type: 'biological_parent' },
+  });
+  assert.equal(link2.status, 201);
+  assert.equal((link2.json.data as { autoLinkedSiblings: number }).autoLinkedSiblings, 1);
+
+  const relsAfterAutoSib = await req(`/api/trees/${treeId}/relationships`, { token: ownerToken });
+  const allRels = (relsAfterAutoSib.json.data as { relationships: Array<{ personAId: string; personBId: string; type: string }> }).relationships;
+  assert.ok(
+    allRels.some(
+      (r) =>
+        r.type === 'sibling' &&
+        ((r.personAId === ch1Id && r.personBId === ch2Id) || (r.personAId === ch2Id && r.personBId === ch1Id))
+    )
+  );
 });

@@ -950,22 +950,24 @@ export function TreeCanvas({
                   });
                 }}
               >
+                {person.profilePhotoId && (
+                  <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}>
+                    <img
+                      src={resolveApiUrl(`/api/trees/${treeId}/media/${person.profilePhotoId}/content`)}
+                      alt={person.displayName}
+                      style={{
+                        width: 112,
+                        height: 112,
+                        borderRadius: 12,
+                        objectFit: 'cover',
+                        border: `3px solid ${isDeceased ? '#dc2626' : colorByGeneration ? genStyle.border : 'var(--border)'}`,
+                        boxShadow: '0 2px 8px rgba(0,0,0,0.12)',
+                      }}
+                    />
+                  </div>
+                )}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                    {person.profilePhotoId && (
-                      <img
-                        src={resolveApiUrl(`/api/trees/${treeId}/media/${person.profilePhotoId}/content`)}
-                        alt=""
-                        style={{
-                          width: 56,
-                          height: 56,
-                          borderRadius: '50%',
-                          objectFit: 'cover',
-                          flexShrink: 0,
-                          border: `2.5px solid ${isDeceased ? '#dc2626' : colorByGeneration ? genStyle.border : 'var(--border)'}`,
-                        }}
-                      />
-                    )}
                     <div className="person-node-name">{person.displayName}</div>
                   </div>
                   <span

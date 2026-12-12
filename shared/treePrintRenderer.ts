@@ -96,12 +96,25 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
   const diagramW = viewWidth - (margin + 24) * 2;
   const diagramH = viewHeight - diagramY - legendH - footerH - margin - 26;
 
+  // Expand vertical spacing cleanly for spacious portrait-first print cards (huge 148×148 portraits!)
+  const PRINT_CARD_H = 286;
+  const Y_SCALE = 1.56;
+  const mapNodeY = (origY: number) => origY * Y_SCALE;
+  const mapPointY = (origY: number, nodeOrigY?: number): number => {
+    if (nodeOrigY === undefined) return origY * Y_SCALE;
+    const rel = origY - nodeOrigY;
+    if (rel <= 4) return mapNodeY(nodeOrigY) + rel; // top edge
+    if (rel >= CARD_HEIGHT - 4) return mapNodeY(nodeOrigY) + PRINT_CARD_H + (rel - CARD_HEIGHT); // bottom edge
+    return mapNodeY(nodeOrigY) + (rel / CARD_HEIGHT) * PRINT_CARD_H; // middle (e.g. partner line)
+  };
+
   // Fit tree diagram cleanly inside the diagram box with generous padding
-  const pad = 70;
+  const pad = 80;
   const contentMinX = layout.bounds.minX - pad;
-  const contentMinY = layout.bounds.minY - pad;
+  const contentMinY = mapNodeY(layout.bounds.minY) - pad;
+  const contentMaxY = mapNodeY(layout.bounds.maxY - CARD_HEIGHT) + PRINT_CARD_H + pad;
   const contentW = Math.max(CARD_WIDTH + pad * 2, layout.bounds.maxX - layout.bounds.minX + pad * 2);
-  const contentH = Math.max(CARD_HEIGHT + pad * 2, layout.bounds.maxY - layout.bounds.minY + pad * 2);
+  const contentH = Math.max(PRINT_CARD_H + pad * 2, contentMaxY - contentMinY);
 
   const scale = Math.min(diagramW / contentW, diagramH / contentH, 2.2);
   const offsetX = diagramX + (diagramW - contentW * scale) / 2 - contentMinX * scale;
@@ -126,7 +139,7 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
     year: 'numeric',
   });
 
-  // Render connectors
+  // Render connectors (mapped cleanly to the spacious portrait-first print cards)
   const connectorSvgs: string[] = [];
   for (const c of layout.connectors) {
     const r = c.relationship;
@@ -134,57 +147,63 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
       r.status === 'uncertain' || r.status === 'disputed' || r.type === 'disputed' || r.type === 'unknown';
     const isNonBio = ['adoptive_parent', 'step_parent', 'foster_parent', 'guardian', 'donor', 'chosen_family'].includes(r.type);
     const dash = isUncertain ? 'stroke-dasharray="4 6"' : isNonBio ? 'stroke-dasharray="9 5"' : '';
-    const parentGen = layout.nodes[r.personAId]?.generation ?? 0;
+    const nodeA = layout.nodes[r.personAId];
+    const nodeB = layout.nodes[r.personBId];
+    const parentGen = nodeA?.generation ?? 0;
     const genColor = options.colorByGeneration ? getGenerationStyle(parentGen).border : '#1B4332';
+
+    const y1 = mapPointY(c.y1, nodeA?.y);
+    const y2 = mapPointY(c.y2, nodeB?.y);
 
     if (c.kind === 'partner') {
       const mx = (c.x1 + c.x2) / 2;
-      const my = (c.y1 + c.y2) / 2;
+      const my = (y1 + y2) / 2;
       const stroke = '#A64B2A';
       connectorSvgs.push(`
-        <line x1="${c.x1}" y1="${c.y1}" x2="${c.x2}" y2="${c.y2}" stroke="${stroke}" stroke-width="3.2" ${r.status === 'ended' ? 'stroke-dasharray="7 5"' : dash} />
-        <circle cx="${mx}" cy="${my}" r="12" fill="#FFFFFF" stroke="${stroke}" stroke-width="2" />
-        <text x="${mx}" y="${my + 4}" text-anchor="middle" font-size="12" font-weight="700" fill="${stroke}">${r.type === 'spouse' ? '♥' : '∞'}</text>
+        <line x1="${c.x1}" y1="${y1}" x2="${c.x2}" y2="${y2}" stroke="${stroke}" stroke-width="3.2" ${r.status === 'ended' ? 'stroke-dasharray="7 5"' : dash} />
+        <circle cx="${mx}" cy="${my}" r="13" fill="#FFFFFF" stroke="${stroke}" stroke-width="2" />
+        <text x="${mx}" y="${my + 4.5}" text-anchor="middle" font-size="13" font-weight="700" fill="${stroke}">${r.type === 'spouse' ? '♥' : '∞'}</text>
       `);
     } else if (c.kind === 'twin') {
       const mx = (c.x1 + c.x2) / 2;
-      const archY = Math.min(c.y1, c.y2) - 28;
+      const archY = Math.min(y1, y2) - 30;
       connectorSvgs.push(`
-        <path d="M ${c.x1} ${c.y1} Q ${mx} ${archY - 12}, ${c.x2} ${c.y2}" fill="none" stroke="#7C3AED" stroke-width="3.2" stroke-linecap="round" />
-        <rect x="${mx - 32}" y="${archY - 11}" width="64" height="20" rx="10" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1.6" />
-        <text x="${mx}" y="${archY + 3}" text-anchor="middle" font-size="11" font-weight="700" fill="#6D28D9">Twins</text>
+        <path d="M ${c.x1} ${y1} Q ${mx} ${archY - 14}, ${c.x2} ${y2}" fill="none" stroke="#7C3AED" stroke-width="3.4" stroke-linecap="round" />
+        <rect x="${mx - 34}" y="${archY - 12}" width="68" height="22" rx="11" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1.8" />
+        <text x="${mx}" y="${archY + 3}" text-anchor="middle" font-size="12" font-weight="700" fill="#6D28D9">Twins</text>
       `);
     } else if (c.kind === 'parent_child') {
       const stroke = options.layoutMode === 'living_tree' && !isUncertain && !isNonBio ? '#6B4423' : isNonBio ? '#2B5B84' : genColor;
       let d = '';
       if (options.layoutMode === 'living_tree') {
-        const midY = c.midY ?? (c.y1 + c.y2) / 2;
-        d = `M ${c.x1} ${c.y1} C ${c.x1} ${midY}, ${c.x2} ${midY}, ${c.x2} ${c.y2}`;
+        const midY = (y1 + y2) / 2;
+        d = `M ${c.x1} ${y1} C ${c.x1} ${midY}, ${c.x2} ${midY}, ${c.x2} ${y2}`;
       } else if (options.layoutMode === 'left_to_right') {
         const midX = c.midX ?? (c.x1 + c.x2) / 2;
-        d = `M ${c.x1} ${c.y1} L ${midX} ${c.y1} L ${midX} ${c.y2} L ${c.x2} ${c.y2}`;
+        d = `M ${c.x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${c.x2} ${y2}`;
       } else if (options.layoutMode === 'radial') {
-        d = `M ${c.x1} ${c.y1} Q 1100 900, ${c.x2} ${c.y2}`;
+        d = `M ${c.x1} ${y1} Q 1100 ${900 * Y_SCALE}, ${c.x2} ${y2}`;
       } else {
-        const midY = c.midY ?? (c.y1 + c.y2) / 2;
-        d = `M ${c.x1} ${c.y1} L ${c.x1} ${midY} L ${c.x2} ${midY} L ${c.x2} ${c.y2}`;
+        const midY = (y1 + y2) / 2;
+        d = `M ${c.x1} ${y1} L ${c.x1} ${midY} L ${c.x2} ${midY} L ${c.x2} ${y2}`;
       }
       connectorSvgs.push(
-        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" ${dash} />`
+        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" ${dash} />`
       );
     } else {
       connectorSvgs.push(
-        `<line x1="${c.x1}" y1="${c.y1}" x2="${c.x2}" y2="${c.y2}" stroke="#64748B" stroke-width="2" stroke-dasharray="6 4" />`
+        `<line x1="${c.x1}" y1="${y1}" x2="${c.x2}" y2="${y2}" stroke="#64748B" stroke-width="2.2" stroke-dasharray="6 4" />`
       );
     }
   }
 
-  // Render crisp vector person cards with LARGE embedded high-resolution portraits
+  // Render crisp vector person cards with HUGE, crystal-clear 148×148 portraits!
   const cardSvgs: string[] = [];
   const clipDefs: string[] = [];
   for (const person of options.people) {
     const node = layout.nodes[person.id];
     if (!node) continue;
+    const py = mapNodeY(node.y);
     const isDeceased = person.lifeStatus === 'deceased';
     const isTwin = twinIds.has(person.id);
     const genStyle = getGenerationStyle(node.generation);
@@ -208,49 +227,62 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
       .map((s) => s[0]?.toUpperCase() || '')
       .join('');
 
-    // Large crisp circular portrait (88×88px in vector units) on left side of card!
-    const avatarCx = 54;
-    const avatarCy = 76;
-    const avatarR = 42;
-    const textX = 108;
+    // HUGE 148×148 rounded-square portrait centered prominently at the top of every card!
+    const photoSize = 148;
+    const photoX = Math.round((CARD_WIDTH - photoSize) / 2);
+    const photoY = 20;
+    const cx = CARD_WIDTH / 2;
 
     if (photoUri) {
-      clipDefs.push(`<clipPath id="${clipId}"><circle cx="${avatarCx}" cy="${avatarCy}" r="${avatarR}" /></clipPath>`);
+      clipDefs.push(
+        `<clipPath id="${clipId}"><rect x="${photoX}" y="${photoY}" width="${photoSize}" height="${photoSize}" rx="16" /></clipPath>`
+      );
     }
 
-    cardSvgs.push(`
-      <g transform="translate(${node.x}, ${node.y})">
-        <rect x="3" y="5" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="12" fill="#0F172A" opacity="0.09" />
-        <rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="12" fill="${cardBg}" stroke="${borderCol}" stroke-width="${isDeceased ? 2.6 : 1.6}" />
-        <path d="M 12 0 L ${CARD_WIDTH - 12} 0 Q ${CARD_WIDTH} 0, ${CARD_WIDTH} 12 L ${CARD_WIDTH} 14 L 0 14 L 0 12 Q 0 0, 12 0 Z" fill="${topBarCol}" />
+    // Build centered badges row (Gen + optional Deceased + optional Twin)
+    const pillWidths: Array<{ w: number; bg: string; border: string; col: string; text: string }> = [
+      { w: 50, bg: badgeBg, border: borderCol, col: badgeCol, text: `Gen ${node.generation + 1}` },
+    ];
+    if (isDeceased) {
+      pillWidths.push({ w: 72, bg: '#FEE2E2', border: '#DC2626', col: '#991B1B', text: 'DECEASED' });
+    }
+    if (isTwin) {
+      pillWidths.push({ w: 52, bg: '#F3E8FF', border: '#7C3AED', col: '#6D28D9', text: 'TWIN' });
+    }
+    const totalPillW = pillWidths.reduce((s, p) => s + p.w, 0) + (pillWidths.length - 1) * 6;
+    let pillCursor = Math.round((CARD_WIDTH - totalPillW) / 2);
+    const pillsSvg = pillWidths
+      .map((p) => {
+        const px = pillCursor;
+        pillCursor += p.w + 6;
+        return `
+          <rect x="${px}" y="198" width="${p.w}" height="19" rx="9.5" fill="${p.bg}" stroke="${p.border}" stroke-width="1.2" />
+          <text x="${px + p.w / 2}" y="211" text-anchor="middle" font-size="9.5" font-weight="800" fill="${p.col}">${p.text}</text>
+        `;
+      })
+      .join('');
 
-        <!-- Large High-Resolution Portrait Frame -->
-        <circle cx="${avatarCx}" cy="${avatarCy}" r="${avatarR + 3}" fill="#FFFFFF" stroke="${borderCol}" stroke-width="2.5" />
+    cardSvgs.push(`
+      <g transform="translate(${node.x}, ${py})">
+        <rect x="4" y="6" width="${CARD_WIDTH}" height="${PRINT_CARD_H}" rx="14" fill="#0F172A" opacity="0.1" />
+        <rect x="0" y="0" width="${CARD_WIDTH}" height="${PRINT_CARD_H}" rx="14" fill="${cardBg}" stroke="${borderCol}" stroke-width="${isDeceased ? 3 : 1.8}" />
+        <path d="M 14 0 L ${CARD_WIDTH - 14} 0 Q ${CARD_WIDTH} 0, ${CARD_WIDTH} 14 L ${CARD_WIDTH} 14 L 0 14 L 0 14 Q 0 0, 14 0 Z" fill="${topBarCol}" />
+
+        <!-- HUGE 148×148 Portrait Frame -->
+        <rect x="${photoX - 4}" y="${photoY - 4}" width="${photoSize + 8}" height="${photoSize + 8}" rx="19" fill="#FFFFFF" stroke="${borderCol}" stroke-width="3" />
         ${
           photoUri
-            ? `<image href="${photoUri}" x="${avatarCx - avatarR}" y="${avatarCy - avatarR}" width="${avatarR * 2}" height="${avatarR * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clipId})" />`
-            : `<circle cx="${avatarCx}" cy="${avatarCy}" r="${avatarR}" fill="${badgeBg}" />
-               <text x="${avatarCx}" y="${avatarCy + 9}" text-anchor="middle" font-size="24" font-weight="800" fill="${badgeCol}">${esc(initials || '?')}</text>`
+            ? `<image href="${photoUri}" x="${photoX}" y="${photoY}" width="${photoSize}" height="${photoSize}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clipId})" />`
+            : `<rect x="${photoX}" y="${photoY}" width="${photoSize}" height="${photoSize}" rx="16" fill="${badgeBg}" />
+               <text x="${cx}" y="${photoY + photoSize / 2 + 16}" text-anchor="middle" font-size="44" font-weight="800" fill="${badgeCol}">${esc(initials || '?')}</text>`
         }
 
-        <text x="${textX}" y="40" font-size="14.5" font-weight="800" fill="${isDeceased ? '#7F1D1D' : '#111827'}">${esc(truncate(person.displayName, 17))}</text>
+        <text x="${cx}" y="190" text-anchor="middle" font-size="16" font-weight="800" fill="${isDeceased ? '#7F1D1D' : '#111827'}">${esc(truncate(person.displayName, 24))}</text>
+        ${pillsSvg}
 
-        <rect x="${textX}" y="48" width="48" height="18" rx="9" fill="${badgeBg}" stroke="${borderCol}" stroke-width="1" />
-        <text x="${textX + 24}" y="60.5" text-anchor="middle" font-size="10" font-weight="700" fill="${badgeCol}">Gen ${node.generation + 1}</text>
-        ${isDeceased ? `
-          <rect x="${textX + 53}" y="48" width="66" height="18" rx="9" fill="#FEE2E2" stroke="#DC2626" stroke-width="1" />
-          <text x="${textX + 86}" y="60.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#991B1B">DECEASED</text>
-        ` : ''}
-
-        <text x="${textX}" y="82" font-size="11" font-weight="600" fill="${isDeceased ? '#991B1B' : '#374151'}">${esc(truncate(statusLine, 22))}</text>
-        <text x="${textX}" y="100" font-size="10.5" fill="#4B5563">Born: ${esc(truncate(dobText, 19))}</text>
-        ${dodText ? `<text x="${textX}" y="116" font-size="10.5" fill="#991B1B" font-weight="600">Died: ${esc(truncate(dodText, 19))}</text>` : ''}
-        ${person.birthPlace ? `<text x="14" y="${CARD_HEIGHT - 36}" font-size="10.5" fill="#6B7280">Place: ${esc(truncate(person.birthPlace, 32))}</text>` : ''}
-
-        ${isTwin ? `
-          <rect x="14" y="${CARD_HEIGHT - 24}" width="58" height="18" rx="9" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1" />
-          <text x="43" y="${CARD_HEIGHT - 11.5}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#6D28D9">TWIN</text>
-        ` : ''}
+        <text x="${cx}" y="233" text-anchor="middle" font-size="11.5" font-weight="600" fill="${isDeceased ? '#991B1B' : '#374151'}">${esc(truncate(statusLine, 34))}</text>
+        <text x="${cx}" y="250" text-anchor="middle" font-size="11" fill="#4B5563">Born: ${esc(truncate(dobText, 24))}${dodText ? ` · Died: ${esc(truncate(dodText, 16))}` : ''}</text>
+        ${person.birthPlace ? `<text x="${cx}" y="268" text-anchor="middle" font-size="10.5" fill="#6B7280">${esc(truncate(person.birthPlace, 34))}</text>` : ''}
       </g>
     `);
   }

@@ -554,6 +554,13 @@ export function computeGenealogyLayout(params: {
         relationship: r,
       });
     } else if (r.type === 'sibling') {
+      // If both siblings already share a visible parent on the canvas, the clean parent-child bracket already links them visually.
+      // Only draw an extra dashed sibling line when their shared parent is not currently visible!
+      const parentsA = parentsOf.get(r.personAId) || new Set<string>();
+      const parentsB = parentsOf.get(r.personBId) || new Set<string>();
+      const shareVisibleParent = Array.from(parentsA).some((pid) => filteredVisibleIds.has(pid) && parentsB.has(pid));
+      if (shareVisibleParent) continue;
+
       const left = na.x <= nb.x ? na : nb;
       const right = na.x <= nb.x ? nb : na;
       connectors.push({

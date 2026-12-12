@@ -7,6 +7,7 @@ import { recordAuditEvent } from '../services/auditService.ts';
 import { creditQuestAction } from '../services/questService.ts';
 import {
   isVisibilityAllowedForRole,
+  PARENT_LIKE_TYPES,
   validateCustomFieldValues,
   validatePersonDates,
   validateRelationship,
@@ -619,20 +620,60 @@ router.post('/relationships', requireAuth, requireTreeRole('editor'), async (req
       ]
     );
 
+    // Automatically connect all children of the same parent as siblings (idempotent, never duplicates existing sibling/twin links)
+    let autoLinkedSiblings = 0;
+    if (PARENT_LIKE_TYPES.includes(type)) {
+      const siblingIds = new Set<string>([personBId]);
+      for (const er of existingRelsRes.rows) {
+        if (PARENT_LIKE_TYPES.includes(er.type) && er.person_a_id === personAId) {
+          siblingIds.add(er.person_b_id);
+        }
+      }
+      const existingSibPairs = new Set<string>();
+      for (const er of existingRelsRes.rows) {
+        if (er.type === 'sibling' || er.type === 'twin') {
+          existingSibPairs.add([er.person_a_id, er.person_b_id].sort().join('|'));
+        }
+      }
+      const sibArr = Array.from(siblingIds);
+      for (let i = 0; i < sibArr.length; i += 1) {
+        for (let j = i + 1; j < sibArr.length; j += 1) {
+          const a = sibArr[i];
+          const b = sibArr[j];
+          const pairKey = [a, b].sort().join('|');
+          if (existingSibPairs.has(pairKey)) continue;
+          existingSibPairs.add(pairKey);
+          await db.query(
+            `INSERT INTO relationships (
+               id, tree_id, person_a_id, person_b_id, type, status, confidence, notes, source_ids, custom_values, created_by
+             ) VALUES ($1,$2,$3,$4,'sibling','active','likely','Auto-connected via shared parent','[]'::jsonb,'{}'::jsonb,$5)`,
+            [`rel_${crypto.randomUUID()}`, treeId, a, b, req.user!.id]
+          );
+          autoLinkedSiblings += 1;
+        }
+      }
+    }
+
     await recordAuditEvent({
       treeId,
       actorId: req.user!.id,
       action: 'relationship.created',
       entityType: 'relationship',
       entityId: id,
-      afterState: { personAId, personBId, type, status, confidence },
+      afterState: { personAId, personBId, type, status, confidence, autoLinkedSiblings },
     });
+
+    const baseMsg =
+      autoLinkedSiblings > 0
+        ? `Relationship saved and automatically connected ${autoLinkedSiblings} sibling pair${autoLinkedSiblings === 1 ? '' : 's'} sharing this parent.`
+        : 'Relationship saved.';
 
     res.status(201).json({
       success: true,
-      message: check.warning ? `Relationship saved. Note: ${check.warning}` : 'Relationship saved.',
+      message: check.warning ? `${baseMsg} Note: ${check.warning}` : baseMsg,
       data: {
         warning: check.warning,
+        autoLinkedSiblings,
         relationship: {
           id,
           treeId,
