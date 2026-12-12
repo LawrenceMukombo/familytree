@@ -379,8 +379,12 @@ router.post('/users/:userId/assign-tree', async (req: AuthenticatedRequest, res)
     const treeId = String(req.body?.treeId || '').trim();
     const role = String(req.body?.role || 'editor') as TreeRole;
 
-    if (!treeId || !VALID_ROLES.includes(role)) {
-      res.status(400).json({ success: false, message: 'Select a valid family tree and role.', code: 'INVALID_ASSIGNMENT' });
+    if (!treeId || !['admin', 'editor', 'contributor', 'viewer', 'youth'].includes(role)) {
+      res.status(400).json({
+        success: false,
+        message: 'Select a valid family tree and role (Co-Admin, Editor, Contributor, Viewer, or Youth). Use Transfer Ownership for primary Owner.',
+        code: 'INVALID_ASSIGNMENT',
+      });
       return;
     }
 

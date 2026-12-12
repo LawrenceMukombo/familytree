@@ -970,12 +970,13 @@ router.post('/import/json-merge', requireAuth, requireTreeRole('admin'), async (
     const db = await getDb();
     const treeId = String(req.params.treeId);
 
-    const [existingPeopleRes, existingRelsRes] = await Promise.all([
+    const [existingPeopleRes, existingRelsRes, existingStoriesRes] = await Promise.all([
       db.query<{ id: string; display_name: string }>('SELECT id, display_name FROM people WHERE tree_id = $1 AND deleted_at IS NULL', [treeId]),
       db.query<{ person_a_id: string; person_b_id: string; type: string }>(
         'SELECT person_a_id, person_b_id, type FROM relationships WHERE tree_id = $1 AND deleted_at IS NULL',
         [treeId]
       ),
+      db.query<{ title: string; body: string }>('SELECT title, body FROM stories WHERE tree_id = $1 AND deleted_at IS NULL', [treeId]),
     ]);
 
     const personIdMap = new Map<string, string>();
@@ -1062,10 +1063,18 @@ router.post('/import/json-merge', requireAuth, requireTreeRole('admin'), async (
       addedRels += 1;
     }
 
+    const existingStoryKeys = new Set(
+      existingStoriesRes.rows.map((s) => `${s.title.trim().toLowerCase()}::${s.body.trim().toLowerCase()}`)
+    );
     let addedStories = 0;
     const stories = Array.isArray(payload.stories) ? (payload.stories as Record<string, unknown>[]) : [];
     for (const s of stories) {
       if (s.deleted_at) continue;
+      const title = String(s.title || 'Family Story').slice(0, 200);
+      const body = String(s.body || '');
+      const storyKey = `${title.trim().toLowerCase()}::${body.trim().toLowerCase()}`;
+      if (existingStoryKeys.has(storyKey)) continue;
+      existingStoryKeys.add(storyKey);
       const mappedPids = (Array.isArray(s.person_ids || s.personIds) ? ((s.person_ids || s.personIds) as string[]) : [])
         .map((pid) => personIdMap.get(String(pid)))
         .filter(Boolean);
@@ -1075,8 +1084,8 @@ router.post('/import/json-merge', requireAuth, requireTreeRole('admin'), async (
         [
           `sty_${crypto.randomUUID()}`,
           treeId,
-          String(s.title || 'Family Story').slice(0, 200),
-          String(s.body || ''),
+          title,
+          body,
           String(s.story_type || s.storyType || 'memory'),
           JSON.stringify(mappedPids),
           String(s.visibility || 'tree_members'),

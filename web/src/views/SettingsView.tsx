@@ -1232,10 +1232,14 @@ export function SettingsView() {
                           method: 'POST',
                           body: { gedcomText, commit: true },
                         });
-                        setMsg(res.message);
-                        setGedcomPreview(null);
-                        setGedcomText('');
-                        await refreshTreeData();
+                        if (res.success) {
+                          setMsg(res.message);
+                          setGedcomPreview(null);
+                          setGedcomText('');
+                          await refreshTreeData();
+                        } else {
+                          setErr(res.message || 'GEDCOM import failed.');
+                        }
                       }}
                     >
                       Confirm &amp; Import Non-Duplicates
@@ -1316,10 +1320,14 @@ export function SettingsView() {
                           method: 'POST',
                           body: { csvText, commit: true },
                         });
-                        setMsg(res.message);
-                        setCsvPreview(null);
-                        setCsvText('');
-                        await refreshTreeData();
+                        if (res.success) {
+                          setMsg(res.message);
+                          setCsvPreview(null);
+                          setCsvText('');
+                          await refreshTreeData();
+                        } else {
+                          setErr(res.message || 'CSV import failed.');
+                        }
                       }}
                     >
                       Confirm &amp; Import CSV Non-Duplicates
@@ -1410,6 +1418,51 @@ export function SettingsView() {
             </div>
           </section>
         </>
+      )}
+
+      {!activeTree && (
+        <section className="card" style={{ marginTop: 14 }}>
+          <h2 style={{ marginTop: 0, fontSize: '1.15rem' }}>Import a Family Tree from KinWeave JSON (.json)</h2>
+          <p className="help-text" style={{ marginTop: 0 }}>
+            Have a previously exported KinWeave JSON file? Upload it below to restore your entire family tree into this account.
+          </p>
+          <label className="btn btn-primary btn-sm" style={{ cursor: importingJson ? 'wait' : 'pointer' }}>
+            {importingJson ? 'Importing…' : 'Import KinWeave JSON File'}
+            <input
+              type="file"
+              accept="application/json,.json"
+              disabled={importingJson}
+              style={{ display: 'none' }}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                setErr(null);
+                setMsg(null);
+                setImportingJson(true);
+                try {
+                  const parsed = JSON.parse(await file.text());
+                  const res = await apiRequest<{ treeId: string }>('/api/trees/import/json', {
+                    method: 'POST',
+                    body: { exportData: parsed },
+                  });
+                  if (res.success && res.data?.treeId) {
+                    setMsg(res.message);
+                    await refreshTrees();
+                    selectTree(res.data.treeId);
+                    await refreshTreeData(res.data.treeId);
+                  } else {
+                    setErr(res.message || 'JSON import failed.');
+                  }
+                } catch {
+                  setErr('Invalid JSON file selected.');
+                } finally {
+                  setImportingJson(false);
+                  e.target.value = '';
+                }
+              }}
+            />
+          </label>
+        </section>
       )}
     </div>
   );

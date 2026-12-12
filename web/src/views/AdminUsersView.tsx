@@ -622,7 +622,6 @@ export function AdminUsersView() {
                   <option value="contributor">Contributor (suggest-only)</option>
                   <option value="viewer">Viewer (read-only)</option>
                   <option value="youth">Child / Youth</option>
-                  <option value="owner">Owner</option>
                 </select>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>

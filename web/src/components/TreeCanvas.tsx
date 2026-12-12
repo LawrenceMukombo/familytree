@@ -83,6 +83,8 @@ export function TreeCanvas({
 
   useEffect(() => {
     void getPersonalLayout(treeId).then((saved) => setPersonalPositions(saved));
+    setConnectSourceId(null);
+    setConnectTargetPickId('');
   }, [treeId]);
 
   useEffect(() => {
@@ -291,6 +293,7 @@ export function TreeCanvas({
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       setConnectSourceId(null);
+      setConnectTargetPickId('');
       setDraggingCard(null);
       setHoverTargetId(null);
       return;
