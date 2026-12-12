@@ -1266,21 +1266,38 @@ export function SettingsView() {
               <div className="field-group" style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
                   <label htmlFor="csv-in" style={{ marginBottom: 0 }}>Import People from CSV Spreadsheet (Upload .csv or paste)</label>
-                  <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
-                    Choose .csv File
-                    <input
-                      type="file"
-                      accept=".csv,text/csv"
-                      style={{ display: 'none' }}
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        setCsvText(await file.text());
-                        setCsvPreview(null);
-                        e.target.value = '';
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        const templateCsv = [
+                          'Display Name,Given Name,Middle Name,Other Names,Surname,Gender,Life Status,Birth Date,Birth Place,Death Date,Death Place,NRC Number,Notes',
+                          'Kapula Senior,Kapula,,,Kapula,Male,deceased,1935,"Moxico, Angola",1998,"Solwezi, North-Western Province, Zambia",,"Founding elder"',
+                          'Chanda Kapula,Chanda,Grace,,Kapula,Female,living,1992-04-15,"Lusaka, Lusaka Province, Zambia",,,234567/10/1,"Living family member example"',
+                        ].join('\n');
+                        downloadBlob(templateCsv, 'kinweave-family-members-import-template-v1.0.csv', 'text/csv');
+                        setMsg('CSV import template downloaded. Fill it in Excel/Sheets and upload it here.');
                       }}
-                    />
-                  </label>
+                    >
+                      Download CSV Template (.csv)
+                    </button>
+                    <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+                      Choose .csv File
+                      <input
+                        type="file"
+                        accept=".csv,text/csv"
+                        style={{ display: 'none' }}
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          setCsvText(await file.text());
+                          setCsvPreview(null);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
                 </div>
                 <textarea
                   id="csv-in"
