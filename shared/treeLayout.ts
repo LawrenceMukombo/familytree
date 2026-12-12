@@ -30,6 +30,7 @@ export interface GenealogyLayout {
   connectors: FamilyConnector[];
   visibleIds: Set<string>;
   maxGeneration: number;
+  generationCounts: Record<number, number>;
   mode: TreeLayoutMode;
   bounds: { minX: number; maxX: number; minY: number; maxY: number; centerX: number; centerY: number };
 }
@@ -84,6 +85,7 @@ export function computeGenealogyLayout(params: {
   people: Person[];
   relationships: Relationship[];
   collapsedIds: Set<string>;
+  hiddenGenerations?: Set<number>;
   layoutMode?: TreeLayoutMode;
   focusPersonId?: string | null;
   maxGenerations?: number;
@@ -94,6 +96,7 @@ export function computeGenealogyLayout(params: {
     people,
     relationships,
     collapsedIds,
+    hiddenGenerations,
     layoutMode = 'top_down',
     focusPersonId,
     maxGenerations = 0,
@@ -353,8 +356,15 @@ export function computeGenealogyLayout(params: {
   const radialCenterY = 900;
 
   const nodes: Record<string, LayoutNode> = {};
+  const generationCounts: Record<number, number> = {};
+  const filteredVisibleIds = new Set<string>();
   for (const p of visiblePeople) {
     const auto = autoCoords.get(p.id) || { x: 40, y: 40, gen: 0 };
+    generationCounts[auto.gen] = (generationCounts[auto.gen] || 0) + 1;
+    if (hiddenGenerations && hiddenGenerations.has(auto.gen)) {
+      continue;
+    }
+    filteredVisibleIds.add(p.id);
     let tx = auto.x;
     let ty = auto.y;
 
@@ -409,7 +419,7 @@ export function computeGenealogyLayout(params: {
 
   // Build connectors tailored to the active layoutMode
   const connectors: FamilyConnector[] = [];
-  const visibleRels = relationships.filter((r) => visibleIds.has(r.personAId) && visibleIds.has(r.personBId));
+  const visibleRels = relationships.filter((r) => filteredVisibleIds.has(r.personAId) && filteredVisibleIds.has(r.personBId));
 
   for (const r of visibleRels) {
     const na = nodes[r.personAId];
@@ -571,5 +581,5 @@ export function computeGenealogyLayout(params: {
     }
   }
 
-  return { nodes, connectors, visibleIds, maxGeneration, mode: layoutMode, bounds };
+  return { nodes, connectors, visibleIds: filteredVisibleIds, maxGeneration, generationCounts, mode: layoutMode, bounds };
 }

@@ -41,6 +41,18 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
   const [arrangeParent, setArrangeParent] = useState<Person | null>(null);
   const [printModalOpen, setPrintModalOpen] = useState(false);
   const [smartDeleteOpen, setSmartDeleteOpen] = useState(false);
+  const [hiddenGenerations, setHiddenGenerations] = useState<Set<number>>(new Set());
+  const toggleGeneration = (genIdx: number) => {
+    setHiddenGenerations((prev) => {
+      const next = new Set(prev);
+      if (next.has(genIdx)) next.delete(genIdx);
+      else next.add(genIdx);
+      return next;
+    });
+  };
+  useEffect(() => {
+    setHiddenGenerations(new Set());
+  }, [activeTree?.id]);
   const [toolsCollapsed, setToolsCollapsed] = useState<boolean>(
     () => localStorage.getItem('kw_tree_tools_collapsed') === 'true'
   );
@@ -456,6 +468,9 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
         searchQuery={searchQuery}
         focusPersonId={focusPersonId}
         maxGenerations={maxGenerations}
+        hiddenGenerations={hiddenGenerations}
+        onToggleGeneration={toggleGeneration}
+        onShowAllGenerations={() => setHiddenGenerations(new Set())}
         onSelectPerson={() => {}}
         onOpenProfile={(p) => setProfilePerson(p)}
         onProposeRelationship={(source, target) => {
@@ -881,6 +896,7 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
           preparedBy={user?.displayName}
           people={people}
           relationships={relationships}
+          initialHiddenGenerations={hiddenGenerations}
           initialLayoutMode={
             ((localStorage.getItem('kw_layout_mode') as TreeLayoutMode) || 'top_down')
           }

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { Person, Relationship } from '@shared/types';
-import type { TreeLayoutMode } from '@shared/treeLayout';
+import { computeGenealogyLayout, getGenerationStyle, type TreeLayoutMode } from '@shared/treeLayout';
 import {
   PAPER_SIZES_MM,
   renderTreePosterSvg,
@@ -14,6 +14,7 @@ export function PrintTreeModal({
   people,
   relationships,
   initialLayoutMode,
+  initialHiddenGenerations,
   onClose,
 }: {
   treeName: string;
@@ -21,6 +22,7 @@ export function PrintTreeModal({
   people: Person[];
   relationships: Relationship[];
   initialLayoutMode: TreeLayoutMode;
+  initialHiddenGenerations?: Set<number>;
   onClose: () => void;
 }) {
   const [paperSize, setPaperSize] = useState<PaperSizeKey>('A0');
@@ -29,7 +31,32 @@ export function PrintTreeModal({
   const [colorByGeneration, setColorByGeneration] = useState(true);
   const [subtitle, setSubtitle] = useState('Private Family Lineage, Heritage & Generations');
   const [footerNote, setFooterNote] = useState('Preserved with care for current and future generations.');
+  const [hiddenGenerations, setHiddenGenerations] = useState<Set<number>>(
+    () => new Set(initialHiddenGenerations ? Array.from(initialHiddenGenerations) : [])
+  );
   const [exportingPng, setExportingPng] = useState(false);
+
+  // Discover all generations & counts for the generation selector strip
+  const fullLayoutInfo = useMemo(
+    () =>
+      computeGenealogyLayout({
+        people,
+        relationships,
+        collapsedIds: new Set(),
+        layoutMode: 'top_down',
+      }),
+    [people, relationships]
+  );
+
+  const totalGenerations = Math.max(1, fullLayoutInfo.maxGeneration + 1);
+  const togglePrintGen = (genIdx: number) => {
+    setHiddenGenerations((prev) => {
+      const next = new Set(prev);
+      if (next.has(genIdx)) next.delete(genIdx);
+      else next.add(genIdx);
+      return next;
+    });
+  };
 
   const poster = useMemo(
     () =>
@@ -42,10 +69,23 @@ export function PrintTreeModal({
         orientation,
         layoutMode,
         colorByGeneration,
+        hiddenGenerations,
         people,
         relationships,
       }),
-    [treeName, subtitle, footerNote, preparedBy, paperSize, orientation, layoutMode, colorByGeneration, people, relationships]
+    [
+      treeName,
+      subtitle,
+      footerNote,
+      preparedBy,
+      paperSize,
+      orientation,
+      layoutMode,
+      colorByGeneration,
+      hiddenGenerations,
+      people,
+      relationships,
+    ]
   );
 
   const handlePrintVectorPdf = () => {
@@ -226,6 +266,60 @@ export function PrintTreeModal({
             <label htmlFor="pr-foot">Footer Note</label>
             <input id="pr-foot" className="input" value={footerNote} onChange={(e) => setFooterNote(e.target.value)} />
           </div>
+        </div>
+
+        {/* Interactive Generation Selector for Printing */}
+        <div
+          className="card"
+          style={{
+            background: 'var(--surface-alt)',
+            padding: '10px 12px',
+            marginBottom: 12,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
+        >
+          <strong style={{ fontSize: '0.88rem' }}>Generations to Print:</strong>
+          {Array.from({ length: totalGenerations }).map((_, idx) => {
+            const st = getGenerationStyle(idx);
+            const isHidden = hiddenGenerations.has(idx);
+            const count = fullLayoutInfo.generationCounts[idx] || 0;
+            return (
+              <button
+                key={idx}
+                type="button"
+                aria-pressed={!isHidden}
+                onClick={() => togglePrintGen(idx)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '3px 10px',
+                  borderRadius: 999,
+                  background: isHidden ? 'var(--surface)' : st.soft,
+                  border: `1.5px solid ${isHidden ? 'var(--border)' : st.border}`,
+                  color: isHidden ? 'var(--text-muted)' : st.border,
+                  fontWeight: 700,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                  opacity: isHidden ? 0.55 : 1,
+                  textDecoration: isHidden ? 'line-through' : 'none',
+                }}
+              >
+                {isHidden ? '○' : '✓'} Gen {idx + 1} ({count})
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ marginLeft: 'auto' }}
+            onClick={() => setHiddenGenerations(new Set())}
+          >
+            Select All
+          </button>
         </div>
 
         {/* Live Vector Preview */}

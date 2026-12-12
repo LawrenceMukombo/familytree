@@ -26,6 +26,9 @@ export function TreeCanvas({
   searchQuery,
   focusPersonId,
   maxGenerations,
+  hiddenGenerations,
+  onToggleGeneration,
+  onShowAllGenerations,
   onSelectPerson,
   onOpenProfile,
   onProposeRelationship,
@@ -42,6 +45,9 @@ export function TreeCanvas({
   searchQuery: string;
   focusPersonId: string | null;
   maxGenerations: number;
+  hiddenGenerations?: Set<number>;
+  onToggleGeneration?: (genIndex: number) => void;
+  onShowAllGenerations?: () => void;
   onSelectPerson: (person: Person) => void;
   onOpenProfile: (person: Person) => void;
   onProposeRelationship: (source: Person, target: Person) => void;
@@ -112,13 +118,14 @@ export function TreeCanvas({
         people,
         relationships,
         collapsedIds,
+        hiddenGenerations,
         layoutMode,
         focusPersonId,
         maxGenerations,
         personalPositions,
         sharedLayout,
       }),
-    [people, relationships, collapsedIds, layoutMode, focusPersonId, maxGenerations, personalPositions, sharedLayout]
+    [people, relationships, collapsedIds, hiddenGenerations, layoutMode, focusPersonId, maxGenerations, personalPositions, sharedLayout]
   );
 
   const visiblePeople = useMemo(
@@ -504,31 +511,45 @@ export function TreeCanvas({
         })()}
       </div>
 
-      {/* Generation color legend when enabled and controls are expanded */}
-      {!controlsCollapsed && colorByGeneration && layout.maxGeneration >= 0 && (
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: '0.8rem' }}>
-          <span className="help-text">Levels (ordered oldest → youngest left-to-right):</span>
-          {Array.from({ length: Math.min(layout.maxGeneration + 1, GENERATION_PALETTE.length) }).map((_, idx) => {
+      {/* Interactive Generation Show/Hide Bar + Legend */}
+      {!controlsCollapsed && layout.maxGeneration >= 0 && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: '0.8rem' }}>
+          <span className="help-text">Generations (click to hide/show):</span>
+          {Array.from({ length: layout.maxGeneration + 1 }).map((_, idx) => {
             const st = getGenerationStyle(idx);
+            const isHidden = Boolean(hiddenGenerations?.has(idx));
+            const count = layout.generationCounts[idx] || 0;
             return (
-              <span
+              <button
                 key={idx}
+                type="button"
+                aria-pressed={!isHidden}
+                title={isHidden ? `Click to show Generation ${idx + 1}` : `Click to hide Generation ${idx + 1}`}
+                onClick={() => onToggleGeneration?.(idx)}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: 5,
-                  padding: '2px 8px',
+                  gap: 4,
+                  padding: '2px 9px',
                   borderRadius: 999,
-                  background: st.soft,
-                  border: `1.5px solid ${st.border}`,
-                  color: st.border,
+                  background: isHidden ? 'var(--surface-alt)' : colorByGeneration ? st.soft : 'var(--primary-soft)',
+                  border: `1.5px solid ${isHidden ? 'var(--border)' : colorByGeneration ? st.border : 'var(--primary)'}`,
+                  color: isHidden ? 'var(--text-muted)' : colorByGeneration ? st.border : 'var(--primary)',
                   fontWeight: 700,
+                  cursor: 'pointer',
+                  opacity: isHidden ? 0.6 : 1,
+                  textDecoration: isHidden ? 'line-through' : 'none',
                 }}
               >
-                Gen {idx + 1}
-              </span>
+                {isHidden ? '○' : '✓'} Gen {idx + 1} ({count})
+              </button>
             );
           })}
+          {hiddenGenerations && hiddenGenerations.size > 0 && onShowAllGenerations && (
+            <button type="button" className="btn btn-sm" style={{ minHeight: 24, padding: '1px 8px', fontSize: '0.76rem' }} onClick={onShowAllGenerations}>
+              Show All
+            </button>
+          )}
           <span
             style={{
               display: 'inline-flex',

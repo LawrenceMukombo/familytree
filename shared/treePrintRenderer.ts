@@ -29,6 +29,7 @@ export interface TreePrintOptions {
   orientation: PaperOrientation;
   layoutMode: TreeLayoutMode;
   colorByGeneration: boolean;
+  hiddenGenerations?: Set<number>;
   people: Person[];
   relationships: Relationship[];
 }
@@ -72,6 +73,7 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
     people: options.people,
     relationships: options.relationships,
     collapsedIds: new Set(),
+    hiddenGenerations: options.hiddenGenerations,
     layoutMode: options.layoutMode,
   });
 
@@ -104,9 +106,19 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
   const offsetX = diagramX + (diagramW - contentW * scale) / 2 - contentMinX * scale;
   const offsetY = diagramY + (diagramH - contentH * scale) / 2 - contentMinY * scale;
 
-  const totalPeople = options.people.length;
+  const printedPeople = options.people.filter((p) => layout.visibleIds.has(p.id));
+  const totalPeople = printedPeople.length;
   const totalGenerations = Math.max(1, layout.maxGeneration + 1);
-  const deceasedCount = options.people.filter((p) => p.lifeStatus === 'deceased').length;
+  const shownGenNumbers = Array.from({ length: totalGenerations }, (_, i) => i).filter(
+    (g) => !options.hiddenGenerations?.has(g)
+  );
+  const genSummaryText =
+    shownGenNumbers.length === totalGenerations
+      ? `${totalGenerations} Generation${totalGenerations === 1 ? '' : 's'}`
+      : shownGenNumbers.length === 0
+        ? 'No Generations Selected'
+        : `Gen ${shownGenNumbers.map((g) => g + 1).join(', ')}`;
+  const deceasedCount = printedPeople.filter((p) => p.lifeStatus === 'deceased').length;
   const printedDate = new Date().toLocaleDateString('en-GB', {
     day: '2-digit',
     month: 'long',
@@ -213,12 +225,13 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
     `);
   }
 
-  // Legend pills
+  // Legend pills (only show visible generations)
   const legendY = viewHeight - margin - footerH - legendH;
   const legendItems: string[] = [];
   let lx = margin + 28;
   const maxGenLegend = Math.min(totalGenerations, GENERATION_PALETTE.length);
   for (let i = 0; i < maxGenLegend; i += 1) {
+    if (options.hiddenGenerations?.has(i)) continue;
     const st = getGenerationStyle(i);
     legendItems.push(`
       <rect x="${lx}" y="${legendY + 14}" width="84" height="30" rx="15" fill="${st.soft}" stroke="${st.border}" stroke-width="2" />
@@ -273,7 +286,7 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
 
   <!-- Right-side Header Stats Pill -->
   <rect x="${viewWidth - margin - 430}" y="${margin + Math.round(headerH * 0.25)}" width="380" height="${Math.round(headerH * 0.52)}" rx="12" fill="#0D261A" fill-opacity="0.55" stroke="#C9A227" stroke-width="1.5" />
-  <text x="${viewWidth - margin - 240}" y="${margin + Math.round(headerH * 0.49)}" text-anchor="middle" font-size="${Math.round(subFontSize * 1.02)}" font-weight="700" fill="#FFFFFF">${totalPeople} Relatives · ${totalGenerations} Generation${totalGenerations === 1 ? '' : 's'}</text>
+  <text x="${viewWidth - margin - 240}" y="${margin + Math.round(headerH * 0.49)}" text-anchor="middle" font-size="${Math.round(subFontSize * 1.02)}" font-weight="700" fill="#FFFFFF">${totalPeople} Relatives · ${esc(genSummaryText)}</text>
   <text x="${viewWidth - margin - 240}" y="${margin + Math.round(headerH * 0.69)}" text-anchor="middle" font-size="${Math.round(subFontSize * 0.85)}" fill="#FDE68A">${deceasedCount} Deceased · ${options.paperSize} ${options.orientation === 'landscape' ? 'Landscape' : 'Portrait'}</text>
 
   <!-- Main Scaled Family Tree Vector Canvas -->
