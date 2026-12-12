@@ -159,8 +159,9 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
       const mx = (c.x1 + c.x2) / 2;
       const my = (y1 + y2) / 2;
       const stroke = '#A64B2A';
+      const partnerWidth = Math.max(2.4, 6.2 - parentGen * 1.0).toFixed(1);
       connectorSvgs.push(`
-        <line x1="${c.x1}" y1="${y1}" x2="${c.x2}" y2="${y2}" stroke="${stroke}" stroke-width="3.2" ${r.status === 'ended' ? 'stroke-dasharray="7 5"' : dash} />
+        <line x1="${c.x1}" y1="${y1}" x2="${c.x2}" y2="${y2}" stroke="${stroke}" stroke-width="${partnerWidth}" stroke-linecap="round" ${r.status === 'ended' ? 'stroke-dasharray="7 5"' : dash} />
         <circle cx="${mx}" cy="${my}" r="13" fill="#FFFFFF" stroke="${stroke}" stroke-width="2" />
         <text x="${mx}" y="${my + 4.5}" text-anchor="middle" font-size="13" font-weight="700" fill="${stroke}">${r.type === 'spouse' ? '♥' : '∞'}</text>
       `);
@@ -206,8 +207,11 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
         const midY = (y1 + y2) / 2;
         d = `M ${c.x1} ${y1} L ${c.x1} ${midY} L ${c.x2} ${midY} L ${c.x2} ${y2}`;
       }
+      const maxParentGen = Math.max(1, layout.maxGeneration - 1);
+      const genRatio = Math.min(1, Math.max(0, parentGen / maxParentGen));
+      const branchWidth = (7.8 - genRatio * 5.6).toFixed(1);
       connectorSvgs.push(
-        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" ${dash} />`
+        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${branchWidth}" stroke-linecap="round" stroke-linejoin="round" ${dash} />`
       );
     } else {
       connectorSvgs.push(

@@ -745,6 +745,7 @@ export function TreeCanvas({
               if (c.kind === 'partner') {
                 const mx = (c.x1 + c.x2) / 2;
                 const my = (c.y1 + c.y2) / 2;
+                const partnerWidth = Number(Math.max(2.2, 5.6 - parentGen * 0.9).toFixed(1));
                 return (
                   <g
                     key={c.id}
@@ -759,7 +760,8 @@ export function TreeCanvas({
                       x2={c.x2}
                       y2={c.y2}
                       stroke={stroke}
-                      strokeWidth={2.8}
+                      strokeWidth={partnerWidth}
+                      strokeLinecap="round"
                       strokeDasharray={r.status === 'ended' ? '6 4' : strokeDasharray}
                     />
                     <circle cx={mx} cy={my} r={11} fill="#ffffff" stroke={stroke} strokeWidth={1.8} />
@@ -774,13 +776,15 @@ export function TreeCanvas({
                 let d = '';
                 let labelX = (c.x1 + c.x2) / 2;
                 let labelY = (c.y1 + c.y2) / 2;
-                let branchWidth = 2.2;
+                // Progressive generation-based thickness: thickest at Generation 1 (7px) tapering smoothly to youngest generation (2px)
+                const maxParentGen = Math.max(1, layout.maxGeneration - 1);
+                const genRatio = Math.min(1, Math.max(0, parentGen / maxParentGen));
+                const branchWidth = Number((7.0 - genRatio * 5.0).toFixed(1));
 
                 if (layoutMode === 'living_tree') {
                   // Organic curved wooden branch tapering upward with generation
                   const midY = c.midY ?? (c.y1 + c.y2) / 2;
                   d = `M ${c.x1} ${c.y1} C ${c.x1} ${midY}, ${c.x2} ${midY}, ${c.x2} ${c.y2}`;
-                  branchWidth = Math.max(2.2, 6.5 - parentGen * 1.4);
                   labelY = midY;
                 } else if (layoutMode === 'left_to_right') {
                   const midX = c.midX ?? (c.x1 + c.x2) / 2;
