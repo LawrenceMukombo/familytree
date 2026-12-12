@@ -53,9 +53,11 @@ export function TreeView({ onOpenNewTree }: { onOpenNewTree: () => void }) {
   useEffect(() => {
     setHiddenGenerations(new Set());
   }, [activeTree?.id]);
-  const [toolsCollapsed, setToolsCollapsed] = useState<boolean>(
-    () => localStorage.getItem('kw_tree_tools_collapsed') === 'true'
-  );
+  const [toolsCollapsed, setToolsCollapsed] = useState<boolean>(() => {
+    const saved = localStorage.getItem('kw_tree_tools_collapsed');
+    if (saved !== null) return saved === 'true';
+    return typeof window !== 'undefined' && window.innerWidth <= 860;
+  });
   const toggleTools = () => {
     setToolsCollapsed((prev) => {
       const next = !prev;

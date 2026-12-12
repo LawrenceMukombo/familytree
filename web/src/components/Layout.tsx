@@ -39,18 +39,28 @@ export function Layout({
     runUndo,
   } = useTree();
 
-  // Collapsible sidebar & Full-Screen Tree Focus Mode
+  // Collapsible sidebar (desktop) & slide-over drawer (mobile) & Full-Screen Tree Focus Mode
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
     () => localStorage.getItem('kw_sidebar_collapsed') === 'true'
   );
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState<boolean>(false);
   const [focusMode, setFocusMode] = useState<boolean>(false);
 
   const toggleSidebar = () => {
+    if (typeof window !== 'undefined' && window.innerWidth <= 860) {
+      setMobileDrawerOpen((prev) => !prev);
+      return;
+    }
     setSidebarCollapsed((prev) => {
       const next = !prev;
       localStorage.setItem('kw_sidebar_collapsed', next ? 'true' : 'false');
       return next;
     });
+  };
+
+  const handleNavClick = (tab: NavTab) => {
+    onTabChange(tab);
+    setMobileDrawerOpen(false);
   };
 
   // Categorized collapsible sidebar groups
@@ -92,7 +102,14 @@ export function Layout({
           </button>
         </div>
       )}
-      <aside className="sidebar" aria-label="Primary navigation">
+      {mobileDrawerOpen && (
+        <div
+          className="mobile-drawer-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileDrawerOpen(false)}
+        />
+      )}
+      <aside className={`sidebar ${mobileDrawerOpen ? 'mobile-open' : ''}`} aria-label="Primary navigation">
         <div className="brand-header" style={{ justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
             <div className="brand-mark" aria-hidden="true">KW</div>
@@ -129,7 +146,15 @@ export function Layout({
               </option>
             ))}
           </select>
-          <button type="button" className="btn btn-sm" onClick={onOpenNewTree} style={{ marginTop: 4 }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              setMobileDrawerOpen(false);
+              onOpenNewTree();
+            }}
+            style={{ marginTop: 4 }}
+          >
             + New Family Tree
           </button>
         </div>
@@ -150,14 +175,14 @@ export function Layout({
               <button
                 type="button"
                 className={`nav-item ${activeTab === 'tree' ? 'active' : ''}`}
-                onClick={() => onTabChange('tree')}
+                onClick={() => handleNavClick('tree')}
               >
                 <span>{en.nav.tree}</span>
               </button>
               <button
                 type="button"
                 className={`nav-item ${activeTab === 'people' ? 'active' : ''}`}
-                onClick={() => onTabChange('people')}
+                onClick={() => handleNavClick('people')}
               >
                 <span>{en.nav.people}</span>
               </button>
@@ -181,14 +206,14 @@ export function Layout({
               <button
                 type="button"
                 className={`nav-item ${activeTab === 'stories' ? 'active' : ''}`}
-                onClick={() => onTabChange('stories')}
+                onClick={() => handleNavClick('stories')}
               >
                 <span>{en.nav.stories}</span>
               </button>
               <button
                 type="button"
                 className={`nav-item ${activeTab === 'discover' ? 'active' : ''}`}
-                onClick={() => onTabChange('discover')}
+                onClick={() => handleNavClick('discover')}
               >
                 <span>{en.nav.discover}</span>
               </button>
@@ -212,7 +237,7 @@ export function Layout({
               <button
                 type="button"
                 className={`nav-item ${activeTab === 'activity' ? 'active' : ''}`}
-                onClick={() => onTabChange('activity')}
+                onClick={() => handleNavClick('activity')}
               >
                 <span>{en.nav.activity}</span>
                 {(pendingSuggestions > 0 || conflicts.length > 0) && (
@@ -240,7 +265,7 @@ export function Layout({
                 <button
                   type="button"
                   className={`nav-item ${activeTab === 'users' ? 'active' : ''}`}
-                  onClick={() => onTabChange('users')}
+                  onClick={() => handleNavClick('users')}
                 >
                   <span>User Management</span>
                   <span className="badge badge-primary">Admin</span>
@@ -249,7 +274,7 @@ export function Layout({
               <button
                 type="button"
                 className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
-                onClick={() => onTabChange('settings')}
+                onClick={() => handleNavClick('settings')}
               >
                 <span>{en.nav.settings}</span>
               </button>
@@ -346,14 +371,22 @@ export function Layout({
 
       {/* Mobile bottom navigation */}
       <nav className="mobile-nav" aria-label="Mobile navigation">
-        {(['tree', 'people', 'stories', 'discover', 'activity', 'settings'] as NavTab[]).map((tab) => (
+        {([
+          'tree',
+          'people',
+          'stories',
+          'discover',
+          'activity',
+          ...(user?.isSystemAdmin ? (['users'] as NavTab[]) : []),
+          'settings',
+        ] as NavTab[]).map((tab) => (
           <button
             key={tab}
             type="button"
             className={activeTab === tab ? 'active' : ''}
-            onClick={() => onTabChange(tab)}
+            onClick={() => handleNavClick(tab)}
           >
-            <span>{tab.charAt(0).toUpperCase() + tab.slice(1)}</span>
+            <span>{tab === 'users' ? 'Admin' : tab.charAt(0).toUpperCase() + tab.slice(1)}</span>
           </button>
         ))}
       </nav>

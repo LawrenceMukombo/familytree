@@ -67,9 +67,11 @@ export function TreeCanvas({
   const [colorByGeneration, setColorByGeneration] = useState<boolean>(
     () => localStorage.getItem('kw_gen_colors') !== 'false'
   );
-  const [controlsCollapsed, setControlsCollapsed] = useState<boolean>(
-    () => localStorage.getItem('kw_canvas_controls_collapsed') === 'true'
-  );
+  const [controlsCollapsed, setControlsCollapsed] = useState<boolean>(() => {
+    const saved = localStorage.getItem('kw_canvas_controls_collapsed');
+    if (saved !== null) return saved === 'true';
+    return typeof window !== 'undefined' && window.innerWidth <= 860;
+  });
   const toggleControls = () => {
     setControlsCollapsed((prev) => {
       const next = !prev;
@@ -299,11 +301,11 @@ export function TreeCanvas({
     setPan({ x: 40 - minX * nextZoom, y: 40 - minY * nextZoom });
   };
 
-  // Auto-fit nicely whenever the user switches layout mode
+  // Auto-fit nicely whenever the user switches layout mode OR loads a tree (especially helpful on mobile!)
   useEffect(() => {
-    const t = setTimeout(() => fitToTree(), 30);
+    const t = setTimeout(() => fitToTree(), 50);
     return () => clearTimeout(t);
-  }, [layoutMode]);
+  }, [layoutMode, treeId, visiblePeople.length]);
 
   const centerOnPerson = (personId: string) => {
     const pos = livePositions[personId];

@@ -513,8 +513,11 @@ th {
   background: var(--surface-alt);
 }
 
-/* Mobile bottom nav */
+/* Mobile bottom nav & slide-over drawer */
 .mobile-nav {
+  display: none;
+}
+.mobile-drawer-backdrop {
   display: none;
 }
 
@@ -522,11 +525,78 @@ th {
   .sidebar {
     display: none;
   }
+  .sidebar.mobile-open {
+    display: flex !important;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(300px, 86vw);
+    z-index: 980;
+    overflow-y: auto;
+    box-shadow: 8px 0 32px rgba(0, 0, 0, 0.28);
+  }
+  .mobile-drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.48);
+    z-index: 970;
+  }
+  .topbar {
+    padding: 8px 10px;
+    gap: 6px;
+  }
   .content-body {
-    padding: 12px 12px 80px 12px;
+    padding: 10px 10px 84px 10px;
+  }
+  .grid-2,
+  .grid-3 {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .tree-workspace {
+    height: auto;
+    min-height: calc(100dvh - 135px);
+    gap: 8px;
+  }
+  .tree-toolbar {
+    padding: 8px;
+    gap: 6px;
+  }
+  .tree-toolbar .input,
+  .tree-toolbar .select {
+    max-width: 100% !important;
+    flex: 1 1 140px;
+  }
+  .tree-canvas-wrap {
+    min-height: 62dvh;
+    height: 62dvh;
+  }
+  .app-shell.focus-mode .tree-workspace {
+    height: calc(100dvh - 16px);
+    min-height: calc(100dvh - 16px);
+  }
+  .app-shell.focus-mode .tree-canvas-wrap {
+    min-height: calc(100dvh - 100px);
+    height: calc(100dvh - 100px);
+  }
+  .drawer {
+    width: 100vw;
+    max-width: 100vw;
+    padding: 14px;
+  }
+  .modal-panel {
+    width: 96vw;
+    max-height: 90dvh;
+    padding: 14px;
+    overflow-y: auto;
   }
   .btn {
-    min-height: 44px;
+    min-height: 40px;
+  }
+  .btn-sm {
+    min-height: 36px;
   }
   .mobile-nav {
     display: flex;
@@ -538,17 +608,21 @@ th {
     border-top: 1px solid var(--border);
     z-index: 900;
     justify-content: space-around;
-    padding: 6px 4px;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px)) 4px;
+    overflow-x: auto;
+    gap: 2px;
   }
   .mobile-nav button {
-    flex: 1;
+    flex: 1 0 auto;
+    min-width: 52px;
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     gap: 2px;
     border: none;
     background: transparent;
-    padding: 6px 2px;
+    padding: 6px 4px;
     font-size: 0.72rem;
     font-weight: 600;
     color: var(--text-muted);
