@@ -470,7 +470,7 @@ router.get('/quests', requireAuth, requireTreeRole('youth'), async (req: Authent
 
 // ==================== EXPORT & GEDCOM 5.5.1 ====================
 
-router.get('/export/json', requireAuth, requireTreeRole('owner'), async (req: AuthenticatedRequest, res) => {
+router.get('/export/json', requireAuth, requireTreeRole('admin'), async (req: AuthenticatedRequest, res) => {
   try {
     const db = await getDb();
     const treeId = String(req.params.treeId);
@@ -514,7 +514,7 @@ router.get('/export/json', requireAuth, requireTreeRole('owner'), async (req: Au
   }
 });
 
-router.get('/export/gedcom', requireAuth, requireTreeRole('owner'), async (req: AuthenticatedRequest, res) => {
+router.get('/export/gedcom', requireAuth, requireTreeRole('admin'), async (req: AuthenticatedRequest, res) => {
   try {
     const db = await getDb();
     const treeId = String(req.params.treeId);
@@ -597,7 +597,7 @@ router.get('/export/gedcom', requireAuth, requireTreeRole('owner'), async (req: 
 });
 
 // GEDCOM 5.5.1 import preview (parses INDI records and checks for potential duplicates before committing)
-router.post('/import/gedcom-preview', requireAuth, requireTreeRole('owner'), async (req: AuthenticatedRequest, res) => {
+router.post('/import/gedcom-preview', requireAuth, requireTreeRole('admin'), async (req: AuthenticatedRequest, res) => {
   try {
     const gedcomText = String(req.body?.gedcomText || '');
     if (!gedcomText.trim()) {
@@ -677,6 +677,432 @@ router.post('/import/gedcom-preview', requireAuth, requireTreeRole('owner'), asy
     });
   } catch {
     res.status(500).json({ success: false, message: 'Unable to parse GEDCOM file.', code: 'GEDCOM_PARSE_ERROR' });
+  }
+});
+
+// ==================== CSV EXPORT & IMPORT ====================
+
+function escapeCsvCell(val: unknown): string {
+  const s = String(val ?? '');
+  if (/[",\r\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+function parseCsvRows(csvText: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+  for (let i = 0; i < csvText.length; i += 1) {
+    const ch = csvText[i];
+    if (inQuotes) {
+      if (ch === '"' && csvText[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell.trim());
+      cell = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && csvText[i + 1] === '\n') i += 1;
+      row.push(cell.trim());
+      if (row.some((c) => c.length > 0)) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell.trim());
+    if (row.some((c) => c.length > 0)) rows.push(row);
+  }
+  return rows;
+}
+
+router.get('/export/csv', requireAuth, requireTreeRole('admin'), async (req: AuthenticatedRequest, res) => {
+  try {
+    const db = await getDb();
+    const treeId = String(req.params.treeId);
+    const peopleRes = await db.query(
+      'SELECT * FROM people WHERE tree_id = $1 AND deleted_at IS NULL ORDER BY display_name ASC',
+      [treeId]
+    );
+
+    const headers = [
+      'Display Name',
+      'Given Name',
+      'Middle Name',
+      'Other Names',
+      'Surname',
+      'Aliases',
+      'Gender',
+      'Life Status',
+      'Birth Date',
+      'Birth Place',
+      'Death Date',
+      'Death Place',
+      'Notes',
+    ];
+    const lines = [headers.map(escapeCsvCell).join(',')];
+
+    for (const p of peopleRes.rows) {
+      const bDate = (p.birth_date as { date?: string; displayText?: string } | null)?.date || (p.birth_date as { displayText?: string } | null)?.displayText || '';
+      const dDate = (p.death_date as { date?: string; displayText?: string } | null)?.date || (p.death_date as { displayText?: string } | null)?.displayText || '';
+      const aliases = Array.isArray(p.aliases) ? (p.aliases as string[]).join('; ') : '';
+      lines.push(
+        [
+          p.display_name,
+          p.given_name,
+          p.middle_name,
+          p.other_names,
+          p.family_name,
+          aliases,
+          p.sex_gender,
+          p.life_status,
+          bDate,
+          p.birth_place,
+          dDate,
+          p.death_place,
+          p.notes,
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      );
+    }
+
+    await recordAuditEvent({
+      treeId,
+      actorId: req.user!.id,
+      action: 'tree.exported_csv',
+      entityType: 'family_tree',
+      entityId: treeId,
+    });
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="family-tree-${treeId}.csv"`);
+    res.send(lines.join('\n'));
+  } catch {
+    res.status(500).json({ success: false, message: 'Unable to export CSV.', code: 'CSV_EXPORT_ERROR' });
+  }
+});
+
+router.post('/import/csv', requireAuth, requireTreeRole('admin'), async (req: AuthenticatedRequest, res) => {
+  try {
+    const csvText = String(req.body?.csvText || '');
+    if (!csvText.trim()) {
+      res.status(400).json({ success: false, message: 'Upload or paste a CSV file to import.', code: 'EMPTY_CSV' });
+      return;
+    }
+
+    const rows = parseCsvRows(csvText);
+    if (rows.length < 2) {
+      res.status(400).json({ success: false, message: 'CSV must include a header row and at least one person row.', code: 'INVALID_CSV' });
+      return;
+    }
+
+    const headers = rows[0].map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
+    const col = (...names: string[]) => headers.findIndex((h) => names.includes(h));
+    const idxDisplay = col('displayname', 'fullname', 'name');
+    const idxGiven = col('givenname', 'firstname', 'given');
+    const idxMiddle = col('middlename', 'middle');
+    const idxOther = col('othernames', 'othername', 'other');
+    const idxFamily = col('surname', 'familyname', 'lastname', 'family');
+    const idxGender = col('gender', 'sex', 'sexgender');
+    const idxStatus = col('lifestatus', 'status');
+    const idxBDate = col('birthdate', 'dob', 'born');
+    const idxBPlace = col('birthplace', 'placeofbirth');
+    const idxDDate = col('deathdate', 'dod', 'died');
+    const idxDPlace = col('deathplace', 'placeofdeath');
+    const idxNotes = col('notes', 'bio', 'biography');
+
+    if (idxDisplay < 0 && idxGiven < 0) {
+      res.status(400).json({
+        success: false,
+        message: 'CSV header must include a "Display Name", "Name", or "Given Name" column.',
+        code: 'MISSING_NAME_COLUMN',
+      });
+      return;
+    }
+
+    const db = await getDb();
+    const existing = await db.query<{ display_name: string; aliases: string[] }>(
+      'SELECT display_name, aliases FROM people WHERE tree_id = $1 AND deleted_at IS NULL',
+      [req.params.treeId]
+    );
+    const existingNames = existing.rows.flatMap((r) => [
+      r.display_name,
+      ...(Array.isArray(r.aliases) ? r.aliases : []),
+    ]);
+
+    const parsed: Array<{
+      displayName: string;
+      givenName: string;
+      middleName: string;
+      otherNames: string;
+      familyName: string;
+      sexGender: string;
+      lifeStatus: string;
+      birthDate: string;
+      birthPlace: string;
+      deathDate: string;
+      deathPlace: string;
+      notes: string;
+      duplicateWarning: boolean;
+      matchedName?: string;
+    }> = [];
+
+    for (let i = 1; i < rows.length; i += 1) {
+      const r = rows[i];
+      const givenName = idxGiven >= 0 ? r[idxGiven] || '' : '';
+      const middleName = idxMiddle >= 0 ? r[idxMiddle] || '' : '';
+      const otherNames = idxOther >= 0 ? r[idxOther] || '' : '';
+      const familyName = idxFamily >= 0 ? r[idxFamily] || '' : '';
+      const displayName =
+        (idxDisplay >= 0 && r[idxDisplay]) ||
+        [givenName, middleName, otherNames, familyName].filter(Boolean).join(' ').trim();
+      if (!displayName) continue;
+
+      const rawStatus = (idxStatus >= 0 ? r[idxStatus] || '' : '').toLowerCase();
+      const lifeStatus = rawStatus === 'deceased' || rawStatus === 'living' || rawStatus === 'unknown' ? rawStatus : 'living';
+      const match = existingNames.find((en) => nameSimilarity(en, displayName) >= 0.85);
+
+      parsed.push({
+        displayName: displayName.slice(0, 160),
+        givenName: givenName.slice(0, 80),
+        middleName: middleName.slice(0, 80),
+        otherNames: otherNames.slice(0, 80),
+        familyName: familyName.slice(0, 80),
+        sexGender: idxGender >= 0 ? (r[idxGender] || '').slice(0, 40) : '',
+        lifeStatus,
+        birthDate: idxBDate >= 0 ? r[idxBDate] || '' : '',
+        birthPlace: idxBPlace >= 0 ? (r[idxBPlace] || '').slice(0, 160) : '',
+        deathDate: idxDDate >= 0 ? r[idxDDate] || '' : '',
+        deathPlace: idxDPlace >= 0 ? (r[idxDPlace] || '').slice(0, 160) : '',
+        notes: idxNotes >= 0 ? (r[idxNotes] || '').slice(0, 4000) : '',
+        duplicateWarning: Boolean(match),
+        matchedName: match,
+      });
+    }
+
+    if (req.body?.commit === true) {
+      let imported = 0;
+      for (const p of parsed) {
+        if (p.duplicateWarning) continue;
+        await db.query(
+          `INSERT INTO people (
+             id, tree_id, display_name, given_name, middle_name, other_names, family_name,
+             sex_gender, life_status, birth_date, birth_place, death_date, death_place, notes,
+             visibility, created_by, updated_by
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12::jsonb,$13,$14,'tree_members',$15,$15)`,
+          [
+            `per_${crypto.randomUUID()}`,
+            req.params.treeId,
+            p.displayName,
+            p.givenName,
+            p.middleName,
+            p.otherNames,
+            p.familyName,
+            p.sexGender,
+            p.lifeStatus,
+            JSON.stringify(p.birthDate ? { precision: /^\d{4}-\d{2}-\d{2}$/.test(p.birthDate) ? 'exact' : 'approximate', date: p.birthDate } : { precision: 'not_researched' }),
+            p.birthPlace,
+            JSON.stringify(p.deathDate ? { precision: /^\d{4}-\d{2}-\d{2}$/.test(p.deathDate) ? 'exact' : 'approximate', date: p.deathDate } : { precision: p.lifeStatus === 'deceased' ? 'not_researched' : 'not_applicable' }),
+            p.deathPlace,
+            p.notes,
+            req.user!.id,
+          ]
+        );
+        imported += 1;
+      }
+
+      await recordAuditEvent({
+        treeId: String(req.params.treeId),
+        actorId: req.user!.id,
+        action: 'tree.imported_csv',
+        entityType: 'family_tree',
+        entityId: String(req.params.treeId),
+        afterState: { imported, skippedDuplicates: parsed.length - imported },
+      });
+
+      res.json({
+        success: true,
+        message: `Imported ${imported} new people from CSV (skipped ${parsed.length - imported} potential duplicates).`,
+        data: { imported, preview: parsed },
+      });
+      return;
+    }
+
+    res.json({
+      success: true,
+      message: `Parsed ${parsed.length} people from CSV.`,
+      data: {
+        preview: parsed,
+        duplicateCount: parsed.filter((p) => p.duplicateWarning).length,
+      },
+    });
+  } catch {
+    res.status(500).json({ success: false, message: 'Unable to parse CSV file.', code: 'CSV_PARSE_ERROR' });
+  }
+});
+
+// Safe non-destructive merge of a KinWeave JSON export into the current active tree
+router.post('/import/json-merge', requireAuth, requireTreeRole('admin'), async (req: AuthenticatedRequest, res) => {
+  try {
+    const payload = (req.body?.exportData ?? req.body) as Record<string, unknown>;
+    if (!payload || !Array.isArray(payload.people)) {
+      res.status(400).json({
+        success: false,
+        message: 'Invalid KinWeave JSON file. Expected a valid exported tree JSON.',
+        code: 'INVALID_EXPORT_JSON',
+      });
+      return;
+    }
+
+    const db = await getDb();
+    const treeId = String(req.params.treeId);
+
+    const [existingPeopleRes, existingRelsRes] = await Promise.all([
+      db.query<{ id: string; display_name: string }>('SELECT id, display_name FROM people WHERE tree_id = $1 AND deleted_at IS NULL', [treeId]),
+      db.query<{ person_a_id: string; person_b_id: string; type: string }>(
+        'SELECT person_a_id, person_b_id, type FROM relationships WHERE tree_id = $1 AND deleted_at IS NULL',
+        [treeId]
+      ),
+    ]);
+
+    const personIdMap = new Map<string, string>();
+    const existingPeople = [...existingPeopleRes.rows];
+    let addedPeople = 0;
+    let skippedPeople = 0;
+
+    for (const p of payload.people as Record<string, unknown>[]) {
+      const oldId = String(p.id || '');
+      const dName = String(p.display_name || p.displayName || 'Unnamed').slice(0, 160);
+      const matched = existingPeople.find((ep) => nameSimilarity(ep.display_name, dName) >= 0.92);
+      if (matched) {
+        if (oldId) personIdMap.set(oldId, matched.id);
+        skippedPeople += 1;
+        continue;
+      }
+      const newPid = `per_${crypto.randomUUID()}`;
+      if (oldId) personIdMap.set(oldId, newPid);
+      existingPeople.push({ id: newPid, display_name: dName });
+      await db.query(
+        `INSERT INTO people (
+           id, tree_id, display_name, given_name, middle_name, other_names, family_name, aliases, sex_gender,
+           life_status, birth_date, birth_place, death_date, death_place, notes, birth_order,
+           visibility, custom_values, created_by, updated_by
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11::jsonb,$12,$13::jsonb,$14,$15,$16,$17,$18::jsonb,$19,$19)`,
+        [
+          newPid,
+          treeId,
+          dName,
+          String(p.given_name || p.givenName || ''),
+          String(p.middle_name || p.middleName || ''),
+          String(p.other_names || p.otherNames || ''),
+          String(p.family_name || p.familyName || ''),
+          JSON.stringify(Array.isArray(p.aliases) ? p.aliases : []),
+          String(p.sex_gender || p.sexGender || ''),
+          ['living', 'deceased', 'unknown'].includes(String(p.life_status || p.lifeStatus))
+            ? String(p.life_status || p.lifeStatus)
+            : 'living',
+          JSON.stringify(p.birth_date || p.birthDate || { precision: 'not_researched' }),
+          String(p.birth_place || p.birthPlace || ''),
+          JSON.stringify(p.death_date || p.deathDate || { precision: 'not_applicable' }),
+          String(p.death_place || p.deathPlace || ''),
+          String(p.notes || ''),
+          p.birth_order !== undefined && p.birth_order !== null ? Number(p.birth_order) : null,
+          String(p.visibility || 'tree_members'),
+          JSON.stringify(p.custom_values || p.customValues || {}),
+          req.user!.id,
+        ]
+      );
+      addedPeople += 1;
+    }
+
+    const existingRelKeys = new Set(existingRelsRes.rows.map((r) => `${r.person_a_id}:${r.person_b_id}:${r.type}`));
+    let addedRels = 0;
+    const relationships = Array.isArray(payload.relationships) ? (payload.relationships as Record<string, unknown>[]) : [];
+    for (const r of relationships) {
+      const na = personIdMap.get(String(r.person_a_id || r.personAId || ''));
+      const nb = personIdMap.get(String(r.person_b_id || r.personBId || ''));
+      const type = String(r.type || 'biological_parent');
+      if (!na || !nb || na === nb) continue;
+      const key = `${na}:${nb}:${type}`;
+      if (existingRelKeys.has(key)) continue;
+      existingRelKeys.add(key);
+      await db.query(
+        `INSERT INTO relationships (
+           id, tree_id, person_a_id, person_b_id, type, status, start_date, end_date,
+           confidence, notes, source_ids, custom_values, created_by
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,'[]'::jsonb,$11::jsonb,$12)`,
+        [
+          `rel_${crypto.randomUUID()}`,
+          treeId,
+          na,
+          nb,
+          type,
+          String(r.status || 'active'),
+          r.start_date || r.startDate ? JSON.stringify(r.start_date || r.startDate) : null,
+          r.end_date || r.endDate ? JSON.stringify(r.end_date || r.endDate) : null,
+          String(r.confidence || 'unsourced'),
+          String(r.notes || ''),
+          JSON.stringify(r.custom_values || r.customValues || {}),
+          req.user!.id,
+        ]
+      );
+      addedRels += 1;
+    }
+
+    let addedStories = 0;
+    const stories = Array.isArray(payload.stories) ? (payload.stories as Record<string, unknown>[]) : [];
+    for (const s of stories) {
+      if (s.deleted_at) continue;
+      const mappedPids = (Array.isArray(s.person_ids || s.personIds) ? ((s.person_ids || s.personIds) as string[]) : [])
+        .map((pid) => personIdMap.get(String(pid)))
+        .filter(Boolean);
+      await db.query(
+        `INSERT INTO stories (id, tree_id, title, body, story_type, person_ids, source_ids, media_ids, visibility, consented, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6::jsonb,'[]'::jsonb,'[]'::jsonb,$7,$8,$9)`,
+        [
+          `sty_${crypto.randomUUID()}`,
+          treeId,
+          String(s.title || 'Family Story').slice(0, 200),
+          String(s.body || ''),
+          String(s.story_type || s.storyType || 'memory'),
+          JSON.stringify(mappedPids),
+          String(s.visibility || 'tree_members'),
+          s.consented !== false,
+          req.user!.id,
+        ]
+      );
+      addedStories += 1;
+    }
+
+    await recordAuditEvent({
+      treeId,
+      actorId: req.user!.id,
+      action: 'tree.merged_json',
+      entityType: 'family_tree',
+      entityId: treeId,
+      afterState: { addedPeople, skippedPeople, addedRels, addedStories },
+    });
+
+    res.json({
+      success: true,
+      message: `Merged ${addedPeople} new people, ${addedRels} relationship(s), and ${addedStories} story(ies) into this tree (${skippedPeople} existing people matched & preserved).`,
+      data: { addedPeople, skippedPeople, addedRels, addedStories },
+    });
+  } catch {
+    res.status(500).json({ success: false, message: 'Unable to merge KinWeave JSON file.', code: 'MERGE_JSON_ERROR' });
   }
 });
 

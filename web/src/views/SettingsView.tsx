@@ -28,6 +28,7 @@ export function SettingsView() {
     downloadAllForOffline,
     refreshTrees,
     refreshTreeData,
+    selectTree,
   } = useTree();
   const {
     highContrast,
@@ -82,11 +83,16 @@ export function SettingsView() {
   const [cfType, setCfType] = useState<CustomFieldType>('short_text');
   const [cfOptions, setCfOptions] = useState('');
 
-  // GEDCOM import preview
+  // GEDCOM & CSV & JSON import preview
   const [gedcomText, setGedcomText] = useState('');
   const [gedcomPreview, setGedcomPreview] = useState<
     Array<{ displayName: string; birthDate?: string; duplicateWarning: boolean; matchedName?: string }> | null
   >(null);
+  const [csvText, setCsvText] = useState('');
+  const [csvPreview, setCsvPreview] = useState<
+    Array<{ displayName: string; birthDate?: string; birthPlace?: string; duplicateWarning: boolean; matchedName?: string }> | null
+  >(null);
+  const [importingJson, setImportingJson] = useState(false);
 
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -987,18 +993,26 @@ export function SettingsView() {
             </section>
           )}
 
-          {isOwner && (
+          {canManageAccess && (
             <section className="card" style={{ marginTop: 14 }}>
-              <h2 style={{ marginTop: 0, fontSize: '1.2rem' }}>Data Portability, GEDCOM 5.5.1 &amp; Backups</h2>
+              <h2 style={{ marginTop: 0, fontSize: '1.2rem' }}>Import &amp; Export Family Tree Data (JSON, GEDCOM 5.5.1, CSV &amp; Backups)</h2>
+              <p className="help-text" style={{ marginTop: 0 }}>
+                Export your family tree for backup, sharing, or Excel spreadsheets, or import data from KinWeave JSON, GEDCOM 5.5.1 (<code>.ged</code>), or CSV spreadsheets. All imports check for duplicates and never wipe existing records.
+              </p>
+
+              {/* Export & Backup Row */}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
                   onClick={async () => {
+                    setErr(null);
                     const res = await apiRequest(`/api/trees/${activeTree.id}/export/json`);
                     if (res.success) {
                       downloadBlob(JSON.stringify(res.data, null, 2), `${activeTree.name}-export.json`, 'application/json');
-                      setMsg('Full JSON export downloaded.');
+                      setMsg('Full KinWeave JSON export downloaded.');
+                    } else {
+                      setErr(res.message);
                     }
                   }}
                 >
@@ -1008,31 +1022,132 @@ export function SettingsView() {
                   type="button"
                   className="btn btn-sm"
                   onClick={async () => {
+                    setErr(null);
                     const res = await apiRequest<string>(`/api/trees/${activeTree.id}/export/gedcom`);
                     if (res.success && typeof res.data === 'string') {
                       downloadBlob(res.data, `${activeTree.name}.ged`, 'text/plain');
-                      setMsg('GEDCOM 5.5.1 file downloaded.');
+                      setMsg('GEDCOM 5.5.1 (.ged) file downloaded.');
+                    } else {
+                      setErr(res.message);
                     }
                   }}
                 >
-                  Export GEDCOM 5.5.1
+                  Export GEDCOM 5.5.1 (.ged)
                 </button>
                 <button
                   type="button"
                   className="btn btn-sm"
                   onClick={async () => {
-                    const res = await apiRequest(`/api/trees/${activeTree.id}/backups`, { method: 'POST', body: {} });
-                    if (res.success) {
-                      setMsg('Backup snapshot saved.');
-                      await loadSettingsData();
+                    setErr(null);
+                    const res = await apiRequest<string>(`/api/trees/${activeTree.id}/export/csv`);
+                    if (res.success && typeof res.data === 'string') {
+                      downloadBlob(res.data, `${activeTree.name}-people.csv`, 'text/csv');
+                      setMsg('People spreadsheet (.csv) downloaded.');
+                    } else {
+                      setErr(res.message);
                     }
                   }}
                 >
-                  Create Backup Snapshot
+                  Export People CSV (.csv)
                 </button>
+                {isOwner && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      const res = await apiRequest(`/api/trees/${activeTree.id}/backups`, { method: 'POST', body: {} });
+                      if (res.success) {
+                        setMsg('Backup snapshot saved.');
+                        await loadSettingsData();
+                      }
+                    }}
+                  >
+                    Create Backup Snapshot
+                  </button>
+                )}
               </div>
 
-              {backups.length > 0 && (
+              {/* KinWeave JSON Import (New Tree or Merge into Active Tree) */}
+              <div className="card" style={{ background: 'var(--surface-alt)', marginBottom: 14 }}>
+                <strong style={{ display: 'block', marginBottom: 4 }}>Import KinWeave JSON File (.json)</strong>
+                <p className="help-text" style={{ margin: '0 0 8px 0' }}>
+                  Restore a previously exported KinWeave JSON file either as a <strong>brand-new family tree</strong> or <strong>safely merged into &ldquo;{activeTree.name}&rdquo;</strong> (existing people are matched and preserved).
+                </p>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <label className="btn btn-primary btn-sm" style={{ cursor: importingJson ? 'wait' : 'pointer' }}>
+                    {importingJson ? 'Importing…' : 'Import JSON as New Tree'}
+                    <input
+                      type="file"
+                      accept="application/json,.json"
+                      disabled={importingJson}
+                      style={{ display: 'none' }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setErr(null);
+                        setMsg(null);
+                        setImportingJson(true);
+                        try {
+                          const parsed = JSON.parse(await file.text());
+                          const res = await apiRequest<{ treeId: string }>('/api/trees/import/json', {
+                            method: 'POST',
+                            body: { exportData: parsed },
+                          });
+                          if (res.success && res.data?.treeId) {
+                            setMsg(res.message);
+                            await refreshTrees();
+                            selectTree(res.data.treeId);
+                            await refreshTreeData(res.data.treeId);
+                          } else {
+                            setErr(res.message || 'JSON import failed.');
+                          }
+                        } catch {
+                          setErr('Invalid JSON file selected.');
+                        } finally {
+                          setImportingJson(false);
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+                  </label>
+                  <label className="btn btn-sm" style={{ cursor: importingJson ? 'wait' : 'pointer' }}>
+                    {importingJson ? 'Merging…' : `Merge JSON into "${activeTree.name}"`}
+                    <input
+                      type="file"
+                      accept="application/json,.json"
+                      disabled={importingJson}
+                      style={{ display: 'none' }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setErr(null);
+                        setMsg(null);
+                        setImportingJson(true);
+                        try {
+                          const parsed = JSON.parse(await file.text());
+                          const res = await apiRequest(`/api/trees/${activeTree.id}/import/json-merge`, {
+                            method: 'POST',
+                            body: { exportData: parsed },
+                          });
+                          if (res.success) {
+                            setMsg(res.message);
+                            await refreshTreeData();
+                          } else {
+                            setErr(res.message || 'JSON merge failed.');
+                          }
+                        } catch {
+                          setErr('Invalid JSON file selected.');
+                        } finally {
+                          setImportingJson(false);
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {isOwner && backups.length > 0 && (
                 <div style={{ marginBottom: 14 }}>
                   <strong style={{ display: 'block', marginBottom: 6 }}>Saved Backup Snapshots (One-Click Restore):</strong>
                   {backups.map((b) => (
@@ -1065,14 +1180,33 @@ export function SettingsView() {
                 </div>
               )}
 
+              {/* GEDCOM 5.5.1 Import */}
               <div className="field-group">
-                <label htmlFor="ged-in">Import GEDCOM 5.5.1 (Preview with duplicate check first)</label>
-                <textarea id="ged-in" className="textarea" value={gedcomText} onChange={(e) => setGedcomText(e.target.value)} placeholder="Paste GEDCOM 5.5.1 text here…" />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+                  <label htmlFor="ged-in" style={{ marginBottom: 0 }}>Import GEDCOM 5.5.1 (Upload .ged file or paste text)</label>
+                  <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+                    Choose .ged File
+                    <input
+                      type="file"
+                      accept=".ged,.gedcom,.txt,text/plain"
+                      style={{ display: 'none' }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setGedcomText(await file.text());
+                        setGedcomPreview(null);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+                <textarea id="ged-in" className="textarea" value={gedcomText} onChange={(e) => setGedcomText(e.target.value)} placeholder="Upload a .ged file above or paste GEDCOM 5.5.1 text here…" />
                 <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
                   <button
                     type="button"
                     className="btn btn-sm"
                     onClick={async () => {
+                      setErr(null);
                       const res = await apiRequest<{
                         preview: Array<{ displayName: string; birthDate?: string; duplicateWarning: boolean; matchedName?: string }>;
                       }>(`/api/trees/${activeTree.id}/import/gedcom-preview`, {
@@ -1082,6 +1216,8 @@ export function SettingsView() {
                       if (res.success && res.data) {
                         setGedcomPreview(res.data.preview);
                         setMsg(res.message);
+                      } else {
+                        setErr(res.message);
                       }
                     }}
                   >
@@ -1111,6 +1247,90 @@ export function SettingsView() {
                     {gedcomPreview.map((p, i) => (
                       <div key={i}>
                         {p.displayName} {p.birthDate ? `(${p.birthDate})` : ''}{' '}
+                        {p.duplicateWarning && (
+                          <span className="badge badge-accent">
+                            Potential duplicate{p.matchedName ? ` of ${p.matchedName}` : ''} — will skip
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* CSV People Import */}
+              <div className="field-group" style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+                  <label htmlFor="csv-in" style={{ marginBottom: 0 }}>Import People from CSV Spreadsheet (Upload .csv or paste)</label>
+                  <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+                    Choose .csv File
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      style={{ display: 'none' }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setCsvText(await file.text());
+                        setCsvPreview(null);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+                <textarea
+                  id="csv-in"
+                  className="textarea"
+                  value={csvText}
+                  onChange={(e) => setCsvText(e.target.value)}
+                  placeholder="Display Name,Gender,Life Status,Birth Date,Birth Place,Notes&#10;Chanda Kapula,Female,living,1992-04-15,Lusaka,Zambia"
+                />
+                <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      setErr(null);
+                      const res = await apiRequest<{
+                        preview: Array<{ displayName: string; birthDate?: string; birthPlace?: string; duplicateWarning: boolean; matchedName?: string }>;
+                      }>(`/api/trees/${activeTree.id}/import/csv`, {
+                        method: 'POST',
+                        body: { csvText, commit: false },
+                      });
+                      if (res.success && res.data) {
+                        setCsvPreview(res.data.preview);
+                        setMsg(res.message);
+                      } else {
+                        setErr(res.message);
+                      }
+                    }}
+                  >
+                    Preview CSV Import
+                  </button>
+                  {csvPreview && csvPreview.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={async () => {
+                        const res = await apiRequest(`/api/trees/${activeTree.id}/import/csv`, {
+                          method: 'POST',
+                          body: { csvText, commit: true },
+                        });
+                        setMsg(res.message);
+                        setCsvPreview(null);
+                        setCsvText('');
+                        await refreshTreeData();
+                      }}
+                    >
+                      Confirm &amp; Import CSV Non-Duplicates
+                    </button>
+                  )}
+                </div>
+                {csvPreview && (
+                  <div className="banner" style={{ marginTop: 8 }}>
+                    {csvPreview.map((p, i) => (
+                      <div key={i}>
+                        {p.displayName} {p.birthDate ? `(${p.birthDate})` : ''} {p.birthPlace ? `· ${p.birthPlace}` : ''}{' '}
                         {p.duplicateWarning && (
                           <span className="badge badge-accent">
                             Potential duplicate{p.matchedName ? ` of ${p.matchedName}` : ''} — will skip

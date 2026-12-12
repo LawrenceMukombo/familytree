@@ -535,4 +535,52 @@ test('end-to-end family tree workflow: auth, RBAC, relationships, custom fields,
     body: { status: 'active' },
   });
   assert.equal(reenableUncle.status, 200);
+
+  // 23. CSV Export, CSV Import (preview + commit), and JSON Merge into active tree
+  const csvImportPrev = await req(`/api/trees/${treeId}/import/csv`, {
+    method: 'POST',
+    token: ownerToken,
+    body: {
+      csvText: 'Display Name,Gender,Life Status,Birth Date,Birth Place\nChanda Kapula,Female,living,1992-04-15,Lusaka',
+      commit: false,
+    },
+  });
+  assert.equal(csvImportPrev.status, 200);
+  assert.equal((csvImportPrev.json.data as { preview: unknown[] }).preview.length, 1);
+
+  const csvImportCommit = await req(`/api/trees/${treeId}/import/csv`, {
+    method: 'POST',
+    token: ownerToken,
+    body: {
+      csvText: 'Display Name,Gender,Life Status,Birth Date,Birth Place\nChanda Kapula,Female,living,1992-04-15,Lusaka',
+      commit: true,
+    },
+  });
+  assert.equal(csvImportCommit.status, 200);
+  assert.equal((csvImportCommit.json.data as { imported: number }).imported, 1);
+
+  const csvExport = await fetch(`${baseUrl}/api/trees/${treeId}/export/csv`, {
+    headers: { Authorization: `Bearer ${ownerToken}` },
+  });
+  assert.equal(csvExport.status, 200);
+  const csvTextOut = await csvExport.text();
+  assert.ok(csvTextOut.includes('Chanda Kapula'));
+
+  const jsonMerge = await req(`/api/trees/${treeId}/import/json-merge`, {
+    method: 'POST',
+    token: ownerToken,
+    body: {
+      exportData: {
+        people: [
+          { id: 'old_1', display_name: 'Chanda Kapula', life_status: 'living' },
+          { id: 'old_2', display_name: 'Mwansa Kapula', life_status: 'living' },
+        ],
+        relationships: [{ person_a_id: 'old_1', person_b_id: 'old_2', type: 'biological_parent' }],
+      },
+    },
+  });
+  assert.equal(jsonMerge.status, 200);
+  assert.equal((jsonMerge.json.data as { addedPeople: number }).addedPeople, 1);
+  assert.equal((jsonMerge.json.data as { skippedPeople: number }).skippedPeople, 1);
+  assert.equal((jsonMerge.json.data as { addedRels: number }).addedRels, 1);
 });
