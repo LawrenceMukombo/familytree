@@ -120,6 +120,29 @@ export function createApp() {
     });
   });
 
+  app.get('/api/ota/manifest', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    const manifestFile = path.resolve(process.cwd(), 'dist', 'web', 'ota-manifest.json');
+    if (fs.existsSync(manifestFile)) {
+      try {
+        const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+        res.json({
+          success: true,
+          message: 'OTA bundle manifest retrieved.',
+          data: manifest,
+        });
+        return;
+      } catch {
+        // fall through to 404
+      }
+    }
+    res.status(404).json({
+      success: false,
+      message: 'OTA manifest not available yet.',
+      code: 'OTA_MANIFEST_UNAVAILABLE',
+    });
+  });
+
   app.post('/api/app-update/notify', requireAuth, (req: AuthenticatedRequest, res) => {
     const manifest = readVersionManifest();
     const notes = typeof req.body?.notes === 'string' && req.body.notes.trim()

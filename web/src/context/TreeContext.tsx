@@ -318,6 +318,16 @@ export function TreeProvider({ children }: { children: React.ReactNode }) {
   const checkForAppUpdate = useCallback(async (): Promise<boolean> => {
     if (!navigator.onLine || isStandaloneNativeClient()) return false;
     try {
+      const win = window as unknown as {
+        kinweaveDesktop?: { checkOtaUpdate?: () => Promise<{ ok?: boolean; updated?: boolean; buildId?: string; version?: string; notes?: string }> };
+        KinWeaveAndroidOTA?: { checkForUpdate?: () => void };
+      };
+      if (win.KinWeaveAndroidOTA?.checkForUpdate) {
+        win.KinWeaveAndroidOTA.checkForUpdate();
+      }
+      if (win.kinweaveDesktop?.checkOtaUpdate) {
+        void win.kinweaveDesktop.checkOtaUpdate();
+      }
       const res = await apiRequest<{ version: string; buildId: string; notes: string }>('/api/app-version');
       if (res.success && res.data && res.data.buildId && res.data.buildId !== CURRENT_BUILD_ID && CURRENT_BUILD_ID !== 'dev') {
         setAvailableUpdate(res.data);
@@ -330,6 +340,18 @@ export function TreeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const applyAppUpdate = useCallback(async (): Promise<void> => {
+    const win = window as unknown as {
+      kinweaveDesktop?: { applyOtaUpdate?: () => Promise<unknown> };
+      KinWeaveAndroidOTA?: { applyUpdateNow?: () => void };
+    };
+    if (win.KinWeaveAndroidOTA?.applyUpdateNow) {
+      win.KinWeaveAndroidOTA.applyUpdateNow();
+      return;
+    }
+    if (win.kinweaveDesktop?.applyOtaUpdate) {
+      await win.kinweaveDesktop.applyOtaUpdate();
+      return;
+    }
     try {
       if ('caches' in window) {
         const keys = await caches.keys();
@@ -342,6 +364,22 @@ export function TreeProvider({ children }: { children: React.ReactNode }) {
     } finally {
       window.location.reload();
     }
+  }, []);
+
+  // Listen for native Android OTA status events
+  useEffect(() => {
+    const onOtaStatus = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ status?: string; buildId?: string; message?: string }>).detail;
+      if (detail?.status === 'ready' && detail.buildId && detail.buildId !== CURRENT_BUILD_ID) {
+        setAvailableUpdate({
+          version: '1.1.0',
+          buildId: detail.buildId,
+          notes: detail.message || 'New KinWeave OTA update verified and ready — tap Update Now.',
+        });
+      }
+    };
+    window.addEventListener('kinweave-ota-status', onOtaStatus);
+    return () => window.removeEventListener('kinweave-ota-status', onOtaStatus);
   }, []);
 
   // Live cross-platform sync stream (SSE) + app focus/visibility auto-refresh

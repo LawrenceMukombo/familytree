@@ -45,6 +45,10 @@ export function setServerUrl(url: string): void {
   const cleaned = url.trim().replace(/\/+$/, '');
   if (!cleaned) localStorage.removeItem('kw_server_url');
   else localStorage.setItem('kw_server_url', cleaned);
+  const win = window as unknown as { KinWeaveAndroidOTA?: { setServerUrl?: (u: string) => void } };
+  if (cleaned && win.KinWeaveAndroidOTA?.setServerUrl) {
+    win.KinWeaveAndroidOTA.setServerUrl(cleaned);
+  }
 }
 
 export function resolveApiUrl(path: string): string {
