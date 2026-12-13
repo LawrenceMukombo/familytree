@@ -29,6 +29,7 @@ export function TreeCanvas({
   hiddenGenerations,
   onToggleGeneration,
   onShowAllGenerations,
+  onCollapsedChange,
   onSelectPerson,
   onOpenProfile,
   onProposeRelationship,
@@ -48,6 +49,7 @@ export function TreeCanvas({
   hiddenGenerations?: Set<number>;
   onToggleGeneration?: (genIndex: number) => void;
   onShowAllGenerations?: () => void;
+  onCollapsedChange?: (ids: Set<string>) => void;
   onSelectPerson: (person: Person) => void;
   onOpenProfile: (person: Person) => void;
   onProposeRelationship: (source: Person, target: Person) => void;
@@ -344,6 +346,10 @@ export function TreeCanvas({
       if (p) onOpenProfile(p);
     }
   };
+
+  useEffect(() => {
+    onCollapsedChange?.(collapsedIds);
+  }, [collapsedIds, onCollapsedChange]);
 
   const toggleCollapse = (personId: string) => {
     setCollapsedIds((prev) => {

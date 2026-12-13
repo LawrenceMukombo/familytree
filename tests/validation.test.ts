@@ -12,6 +12,7 @@ import {
 } from '../shared/validation.ts';
 import { stripJpegExif } from '../server/routes/media.ts';
 import { computeGenealogyLayout } from '../shared/treeLayout.ts';
+import { renderTreePosterSvg } from '../shared/treePrintRenderer.ts';
 import { computeKinship } from '../shared/kinship.ts';
 import { answerFamilyQuestion } from '../shared/familyAssistant.ts';
 import { formatPlaceHierarchy, parsePlaceHierarchy } from '../shared/places.ts';
@@ -428,4 +429,85 @@ test('kinship calculator determines final relationships across generations, cous
       assert.equal(overlapX && overlapY, false, `Radial cards ${a.personId} and ${b.personId} overlapped`);
     }
   }
+});
+
+test('print poster shows full unabbreviated names and displays child counts when a generation is collapsed', () => {
+  const mkPrintPerson = (id: string, displayName: string, birthOrder?: number): Person => ({
+    id,
+    treeId: 't1',
+    displayName,
+    givenName: '',
+    middleName: '',
+    otherNames: '',
+    familyName: '',
+    aliases: [],
+    sexGender: 'Male',
+    lifeStatus: 'living',
+    birthDate: { precision: 'exact', date: '1970-05-12' },
+    birthPlace: 'Solwezi, North-Western Province, Zambia',
+    deathDate: { precision: 'not_applicable', date: null },
+    deathPlace: '',
+    nrcNumber: '123456/10/1',
+    birthOrder: birthOrder ?? null,
+    notes: '',
+    visibility: 'tree_members',
+    customValues: {},
+    version: 1,
+    createdBy: 'u1',
+    updatedBy: 'u1',
+    createdAt: '2026-01-01',
+    updatedAt: '2026-01-01',
+  });
+
+  const people: Person[] = [
+    mkPrintPerson('p_root', 'Lawrence Mwansa Chanda Mukombo Kapula Senior'),
+    mkPrintPerson('p_c1', 'Firstborn Daughter Kapula', 1),
+    mkPrintPerson('p_c2', 'Secondborn Son Kapula', 2),
+    mkPrintPerson('p_c3', 'Thirdborn Daughter Kapula', 3),
+  ];
+  const mkPrintRel = (id: string, personAId: string, personBId: string): Relationship => ({
+    id,
+    treeId: 't1',
+    personAId,
+    personBId,
+    type: 'biological_parent',
+    status: 'active',
+    confidence: 'verified',
+    notes: '',
+    sourceIds: [],
+    customValues: {},
+    version: 1,
+    createdBy: 'u1',
+    createdAt: '2026-01-01',
+    updatedAt: '2026-01-01',
+  });
+  const rels: Relationship[] = [
+    mkPrintRel('r1', 'p_root', 'p_c1'),
+    mkPrintRel('r2', 'p_root', 'p_c2'),
+    mkPrintRel('r3', 'p_root', 'p_c3'),
+  ];
+
+  // Collapse Gen 2 (index 1) -> root should show full unabbreviated name AND "▼ 3 Children"
+  const poster = renderTreePosterSvg({
+    treeName: 'Kapula Family',
+    paperSize: 'A0',
+    orientation: 'landscape',
+    layoutMode: 'top_down',
+    colorByGeneration: true,
+    hiddenGenerations: new Set([1]),
+    people,
+    relationships: rels,
+  });
+
+  // Full name wrapped cleanly without ellipsis truncation
+  assert.ok(poster.svg.includes('Lawrence Mwansa Chanda'));
+  assert.ok(poster.svg.includes('Mukombo Kapula Senior'));
+  assert.equal(poster.svg.includes('…'), false, 'Print SVG should never truncate names or details with ellipsis');
+  // Full details present
+  assert.ok(poster.svg.includes('Solwezi, North-Western'));
+  assert.ok(poster.svg.includes('NRC: 123456/10/1'));
+  // Collapsed generation child count badge on parent
+  assert.ok(poster.svg.includes('▼ 3 Children'));
+  // Hidden generation children themselves are not rendered
+  assert.equal(poster.svg.includes('Firstborn Daughter Kapula'), false);
 });

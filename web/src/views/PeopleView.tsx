@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { Person } from '@shared/types';
+import { compareByBirthOrder, computeGenealogyLayout } from '@shared/treeLayout';
 import { findPotentialDuplicates, formatUncertainDate } from '@shared/validation';
 import { apiRequest } from '../api/client.ts';
 import { useTree } from '../context/TreeContext.tsx';
@@ -19,28 +20,51 @@ export function PeopleView() {
     [duplicateCandidates]
   );
 
+  // Compute generation index so the People Directory always orders eldest generation -> youngest,
+  // and within every generation / sibling group strictly by arranged birth order (firstborn at the top ALWAYS)
+  const generationByPersonId = useMemo(() => {
+    const layout = computeGenealogyLayout({
+      people,
+      relationships,
+      collapsedIds: new Set(),
+      layoutMode: 'top_down',
+    });
+    const map = new Map<string, number>();
+    for (const [pid, node] of Object.entries(layout.nodes)) {
+      map.set(pid, node.generation);
+    }
+    return map;
+  }, [people, relationships]);
+
   if (!activeTree) return <div className="card">Select or create a family tree first.</div>;
 
   const role = activeTree.role || 'viewer';
   const canEdit = role === 'owner' || role === 'admin' || role === 'editor';
 
-  const filtered = people.filter((p) => {
-    const q = query.trim().toLowerCase();
-    const matchesQ =
-      !q ||
-      p.displayName.toLowerCase().includes(q) ||
-      p.aliases.some((a) => a.toLowerCase().includes(q)) ||
-      p.birthPlace.toLowerCase().includes(q) ||
-      (p.nrcNumber || '').toLowerCase().includes(q);
-    if (!matchesQ) return false;
-    if (filter === 'living') return p.lifeStatus === 'living';
-    if (filter === 'deceased') return p.lifeStatus === 'deceased';
-    if (filter === 'duplicates') return duplicatePersonIds.has(p.id);
-    if (filter === 'incomplete') {
-      return p.birthDate?.precision === 'not_researched' || !p.birthPlace || !p.notes;
-    }
-    return true;
-  });
+  const filtered = people
+    .filter((p) => {
+      const q = query.trim().toLowerCase();
+      const matchesQ =
+        !q ||
+        p.displayName.toLowerCase().includes(q) ||
+        p.aliases.some((a) => a.toLowerCase().includes(q)) ||
+        p.birthPlace.toLowerCase().includes(q) ||
+        (p.nrcNumber || '').toLowerCase().includes(q);
+      if (!matchesQ) return false;
+      if (filter === 'living') return p.lifeStatus === 'living';
+      if (filter === 'deceased') return p.lifeStatus === 'deceased';
+      if (filter === 'duplicates') return duplicatePersonIds.has(p.id);
+      if (filter === 'incomplete') {
+        return p.birthDate?.precision === 'not_researched' || !p.birthPlace || !p.notes;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      const ga = generationByPersonId.get(a.id) ?? 999;
+      const gb = generationByPersonId.get(b.id) ?? 999;
+      if (ga !== gb) return ga - gb;
+      return compareByBirthOrder(a, b);
+    });
 
   return (
     <div>

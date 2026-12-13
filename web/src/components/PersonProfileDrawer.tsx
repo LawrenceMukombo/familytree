@@ -8,6 +8,7 @@ import type {
   TreeRole,
 } from '@shared/types';
 import { en } from '@shared/i18n/en';
+import { compareByBirthOrder } from '@shared/treeLayout';
 import { formatUncertainDate, relationshipLabel } from '@shared/validation';
 import { composeDisplayName, GENDER_OPTIONS } from '@shared/places';
 import { apiRequest, resolveMediaUrl, uploadMediaResumable } from '../api/client.ts';
@@ -128,7 +129,17 @@ export function PersonProfileDrawer({
   const personEvents = events.filter((e) => e.personId === person.id);
   const personMedia = media.filter((m) => m.linkedPersonId === person.id || m.taggedPersonIds.includes(person.id));
   const personAudit = auditEvents.filter((a) => a.entityId === person.id);
-  const personRels = relationships.filter((r) => r.personAId === person.id || r.personBId === person.id);
+  const personRels = useMemo(() => {
+    const personById = new Map(people.map((p) => [p.id, p]));
+    return relationships
+      .filter((r) => r.personAId === person.id || r.personBId === person.id)
+      .sort((a, b) => {
+        const otherA = personById.get(a.personAId === person.id ? a.personBId : a.personAId);
+        const otherB = personById.get(b.personAId === person.id ? b.personBId : b.personAId);
+        if (otherA && otherB) return compareByBirthOrder(otherA, otherB);
+        return 0;
+      });
+  }, [relationships, people, person.id]);
 
   const handlePhotoSelect = async (files: FileList | null) => {
     if (!files || files.length === 0 || !activeTree) return;

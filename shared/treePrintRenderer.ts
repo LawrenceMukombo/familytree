@@ -7,7 +7,7 @@ import {
   getGenerationStyle,
   type TreeLayoutMode,
 } from './treeLayout.ts';
-import { computeAgeLabel, formatUncertainDate, relationshipLabel } from './validation.ts';
+import { computeAgeLabel, formatUncertainDate, PARENT_LIKE_TYPES } from './validation.ts';
 
 export type PaperSizeKey = 'A4' | 'A3' | 'A2' | 'A1' | 'A0';
 export type PaperOrientation = 'landscape' | 'portrait';
@@ -29,6 +29,7 @@ export interface TreePrintOptions {
   orientation: PaperOrientation;
   layoutMode: TreeLayoutMode;
   colorByGeneration: boolean;
+  collapsedIds?: Set<string>;
   hiddenGenerations?: Set<number>;
   photoDataUrls?: Record<string, string>;
   people: Person[];
@@ -44,15 +45,68 @@ function esc(str: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function truncate(str: string, max: number): string {
-  const s = String(str || '').trim();
-  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+/**
+ * Returns the complete, unabbreviated full name of a person (never shortened or truncated).
+ */
+function getFullUnabbreviatedName(person: Person): string {
+  const parts = [person.givenName, person.middleName, person.otherNames, person.familyName]
+    .map((s) => (s || '').trim())
+    .filter(Boolean);
+  const composed = parts.join(' ').trim();
+  const display = (person.displayName || '').trim();
+  if (composed.length > display.length) return composed;
+  return display || composed || 'Unnamed Relative';
+}
+
+/**
+ * Wraps text cleanly across multiple lines without EVER truncating or dropping characters.
+ */
+function wrapTextFull(text: string, maxCharsPerLine: number): string[] {
+  const cleaned = String(text || '').trim().replace(/\s+/g, ' ');
+  if (!cleaned) return [];
+  const words = cleaned.split(' ');
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    if (!current) {
+      if (word.length <= maxCharsPerLine) {
+        current = word;
+      } else {
+        // Hard-wrap an exceptionally long single token without losing a single character
+        for (let i = 0; i < word.length; i += maxCharsPerLine) {
+          const chunk = word.slice(i, i + maxCharsPerLine);
+          if (i + maxCharsPerLine < word.length) lines.push(chunk);
+          else current = chunk;
+        }
+      }
+    } else if (current.length + 1 + word.length <= maxCharsPerLine) {
+      current = `${current} ${word}`;
+    } else {
+      lines.push(current);
+      if (word.length <= maxCharsPerLine) {
+        current = word;
+      } else {
+        current = '';
+        for (let i = 0; i < word.length; i += maxCharsPerLine) {
+          const chunk = word.slice(i, i + maxCharsPerLine);
+          if (i + maxCharsPerLine < word.length) lines.push(chunk);
+          else current = chunk;
+        }
+      }
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
 }
 
 /**
  * Generates a true resolution-independent Vector SVG Poster sized accurately
- * to ISO 216 paper dimensions (A4 through A0) with crisp headers, legend,
- * color-coded generation cards, red deceased cards, twin bridges, and footers.
+ * to ISO 216 paper dimensions (A4 through A0) with:
+ * - Full, unabbreviated names and complete person details (zero truncation)
+ * - Arranged birth order (firstborn first/top ALWAYS)
+ * - Prominent child-count badges on parents whenever a generation/branch is collapsed
+ * - Large, high-contrast typography and crisp 164×164 portraits
  */
 export function renderTreePosterSvg(options: TreePrintOptions): {
   svg: string;
@@ -73,50 +127,203 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
   const layout = computeGenealogyLayout({
     people: options.people,
     relationships: options.relationships,
-    collapsedIds: new Set(),
+    collapsedIds: options.collapsedIds ?? new Set(),
     hiddenGenerations: options.hiddenGenerations,
     layoutMode: options.layoutMode,
   });
 
+  // Precompute exact direct children, siblings, and twin flags for every person
+  const personIds = new Set(options.people.map((p) => p.id));
+  const childrenOf = new Map<string, Set<string>>();
+  const parentsOf = new Map<string, Set<string>>();
+  const explicitSiblingsOf = new Map<string, Set<string>>();
   const twinIds = new Set<string>();
+
+  for (const p of options.people) {
+    childrenOf.set(p.id, new Set());
+    parentsOf.set(p.id, new Set());
+    explicitSiblingsOf.set(p.id, new Set());
+  }
+
   for (const r of options.relationships) {
-    if (r.type === 'twin') {
+    if (!personIds.has(r.personAId) || !personIds.has(r.personBId)) continue;
+    if (PARENT_LIKE_TYPES.includes(r.type)) {
+      childrenOf.get(r.personAId)!.add(r.personBId);
+      parentsOf.get(r.personBId)!.add(r.personAId);
+    } else if (r.type === 'twin') {
       twinIds.add(r.personAId);
       twinIds.add(r.personBId);
+      explicitSiblingsOf.get(r.personAId)!.add(r.personBId);
+      explicitSiblingsOf.get(r.personBId)!.add(r.personAId);
+    } else if (r.type === 'sibling') {
+      explicitSiblingsOf.get(r.personAId)!.add(r.personBId);
+      explicitSiblingsOf.get(r.personBId)!.add(r.personAId);
     }
   }
 
-  const margin = Math.round(Math.min(viewWidth, viewHeight) * 0.025);
-  const headerH = Math.round(Math.max(170, viewHeight * 0.085));
-  const legendH = Math.round(Math.max(58, viewHeight * 0.032));
-  const footerH = Math.round(Math.max(76, viewHeight * 0.04));
+  const getSiblingCount = (pid: string): number => {
+    const sibs = new Set<string>(explicitSiblingsOf.get(pid) || []);
+    for (const parentId of parentsOf.get(pid) || []) {
+      for (const cid of childrenOf.get(parentId) || []) {
+        if (cid !== pid) sibs.add(cid);
+      }
+    }
+    return sibs.size;
+  };
 
-  const diagramX = margin + 24;
-  const diagramY = margin + headerH + 26;
-  const diagramW = viewWidth - (margin + 24) * 2;
-  const diagramH = viewHeight - diagramY - legendH - footerH - margin - 26;
+  // Pre-build full wrapped text content for every visible person to determine exact non-overflowing card height
+  const PRINT_CARD_W = 320;
+  const PHOTO_SIZE = 164;
 
-  // Expand vertical spacing cleanly for spacious portrait-first print cards (huge 148×148 portraits!)
-  const PRINT_CARD_H = 286;
-  const Y_SCALE = 1.56;
+  interface CardRenderPlan {
+    person: Person;
+    fullNameLines: string[];
+    aliasLines: string[];
+    detailLines: Array<{ label?: string; text: string; bold?: boolean; color?: string }>;
+    hiddenChildrenCount: number;
+    totalChildrenCount: number;
+    siblingCount: number;
+    cardHeight: number;
+  }
+
+  const cardPlans = new Map<string, CardRenderPlan>();
+  let maxCardHeight = 360;
+  let anyCollapsedChildrenBadge = false;
+
+  for (const person of options.people) {
+    const node = layout.nodes[person.id];
+    if (!node) continue;
+
+    const isDeceased = person.lifeStatus === 'deceased';
+    const fullName = getFullUnabbreviatedName(person);
+    const fullNameLines = wrapTextFull(fullName, 26);
+
+    const aliasText = person.aliases.length > 0 ? `Also known as: ${person.aliases.join(', ')}` : '';
+    const aliasLines = aliasText ? wrapTextFull(aliasText, 36) : [];
+
+    const dobText = formatUncertainDate(person.birthDate);
+    const dodText = isDeceased && person.deathDate?.date ? formatUncertainDate(person.deathDate) : '';
+    const ageText = computeAgeLabel(person.birthDate, person.deathDate, person.lifeStatus);
+    const genderText = person.sexGender || 'Not specified';
+    const lifeText = isDeceased ? 'Deceased' : person.lifeStatus === 'living' ? 'Living' : 'Status unknown';
+
+    const directChildren = Array.from(childrenOf.get(person.id) || []);
+    const totalChildrenCount = directChildren.length;
+    const hiddenChildrenCount = directChildren.filter((cid) => !layout.visibleIds.has(cid)).length;
+    const siblingCount = getSiblingCount(person.id);
+    if (hiddenChildrenCount > 0) anyCollapsedChildrenBadge = true;
+
+    const detailLines: Array<{ label?: string; text: string; bold?: boolean; color?: string }> = [];
+
+    // Gender, Life Status, and Age (in full)
+    for (const ln of wrapTextFull(`${genderText} · ${lifeText}${ageText ? ` · ${ageText}` : ''}`, 36)) {
+      detailLines.push({ text: ln, bold: true, color: isDeceased ? '#991B1B' : '#1E293B' });
+    }
+
+    // Birth Date (in full)
+    for (const ln of wrapTextFull(`Born: ${dobText}`, 38)) {
+      detailLines.push({ text: ln, color: '#1F2937' });
+    }
+
+    // Birth Place (in full)
+    if (person.birthPlace && person.birthPlace.trim()) {
+      for (const ln of wrapTextFull(`Birthplace: ${person.birthPlace.trim()}`, 38)) {
+        detailLines.push({ text: ln, color: '#334155' });
+      }
+    }
+
+    // Death Date & Death Place (in full, if deceased)
+    if (dodText) {
+      for (const ln of wrapTextFull(`Died: ${dodText}`, 38)) {
+        detailLines.push({ text: ln, bold: true, color: '#991B1B' });
+      }
+    }
+    if (isDeceased && person.deathPlace && person.deathPlace.trim()) {
+      for (const ln of wrapTextFull(`Death Place: ${person.deathPlace.trim()}`, 38)) {
+        detailLines.push({ text: ln, color: '#7F1D1D' });
+      }
+    }
+
+    // NRC Number (in full, if present)
+    if (person.nrcNumber && person.nrcNumber.trim()) {
+      for (const ln of wrapTextFull(`NRC: ${person.nrcNumber.trim()}`, 38)) {
+        detailLines.push({ text: ln, color: '#334155' });
+      }
+    }
+
+    // Siblings & Children counts (always clear)
+    detailLines.push({
+      text: `Siblings: ${siblingCount} · Children: ${totalChildrenCount}`,
+      bold: true,
+      color: '#1B4332',
+    });
+
+    // Calculate exact card height: top bar (16) + photo (164 + 14 padding) + full name lines + alias lines + pills (30) + detail lines + bottom padding
+    const nameBlockH = Math.max(1, fullNameLines.length) * 23;
+    const aliasBlockH = aliasLines.length > 0 ? aliasLines.length * 16 + 4 : 0;
+    const detailBlockH = detailLines.length * 18;
+    const cardHeight = 204 + nameBlockH + aliasBlockH + 34 + detailBlockH + 18;
+
+    maxCardHeight = Math.max(maxCardHeight, cardHeight);
+    cardPlans.set(person.id, {
+      person,
+      fullNameLines,
+      aliasLines,
+      detailLines,
+      hiddenChildrenCount,
+      totalChildrenCount,
+      siblingCount,
+      cardHeight,
+    });
+  }
+
+  // Uniform generous spacing so wider & taller full-detail print cards NEVER overlap in any layout mode
+  const PRINT_CARD_H = Math.ceil(maxCardHeight);
+  const X_SCALE = (PRINT_CARD_W + 46) / (CARD_WIDTH + 46);
+  const Y_SCALE = (PRINT_CARD_H + (anyCollapsedChildrenBadge ? 132 : 96)) / (CARD_HEIGHT + 76);
+
+  const mapNodeX = (origX: number) => origX * X_SCALE;
   const mapNodeY = (origY: number) => origY * Y_SCALE;
+
+  const mapPointX = (origX: number, nodeOrigX?: number): number => {
+    if (nodeOrigX === undefined) return origX * X_SCALE;
+    const rel = origX - nodeOrigX;
+    if (rel <= 4) return mapNodeX(nodeOrigX) + rel;
+    if (rel >= CARD_WIDTH - 4) return mapNodeX(nodeOrigX) + PRINT_CARD_W + (rel - CARD_WIDTH);
+    return mapNodeX(nodeOrigX) + (rel / CARD_WIDTH) * PRINT_CARD_W;
+  };
+
   const mapPointY = (origY: number, nodeOrigY?: number): number => {
     if (nodeOrigY === undefined) return origY * Y_SCALE;
     const rel = origY - nodeOrigY;
-    if (rel <= 4) return mapNodeY(nodeOrigY) + rel; // top edge
-    if (rel >= CARD_HEIGHT - 4) return mapNodeY(nodeOrigY) + PRINT_CARD_H + (rel - CARD_HEIGHT); // bottom edge
-    return mapNodeY(nodeOrigY) + (rel / CARD_HEIGHT) * PRINT_CARD_H; // middle (e.g. partner line)
+    if (rel <= 4) return mapNodeY(nodeOrigY) + rel;
+    if (rel >= CARD_HEIGHT - 4) return mapNodeY(nodeOrigY) + PRINT_CARD_H + (rel - CARD_HEIGHT);
+    return mapNodeY(nodeOrigY) + (rel / CARD_HEIGHT) * PRINT_CARD_H;
   };
 
-  // Fit tree diagram cleanly inside the diagram box with generous padding
-  const pad = 80;
-  const contentMinX = layout.bounds.minX - pad;
+  // Tight, clean archival margins so the family tree fills the sheet as large and visible as possible
+  const margin = Math.round(Math.min(viewWidth, viewHeight) * 0.016);
+  const headerH = Math.round(Math.max(146, viewHeight * 0.072));
+  const legendH = Math.round(Math.max(54, viewHeight * 0.028));
+  const footerH = Math.round(Math.max(66, viewHeight * 0.034));
+
+  const diagramX = margin + 18;
+  const diagramY = margin + headerH + 18;
+  const diagramW = viewWidth - (margin + 18) * 2;
+  const diagramH = viewHeight - diagramY - legendH - footerH - margin - 18;
+
+  // Exact content bounds (including collapsed-children badges below bottom-row parents)
+  const pad = 48;
+  const extraBottomBadgeSpace = anyCollapsedChildrenBadge ? 54 : 0;
+  const contentMinX = mapNodeX(layout.bounds.minX) - pad;
+  const contentMaxX = mapNodeX(layout.bounds.maxX - CARD_WIDTH) + PRINT_CARD_W + pad;
   const contentMinY = mapNodeY(layout.bounds.minY) - pad;
-  const contentMaxY = mapNodeY(layout.bounds.maxY - CARD_HEIGHT) + PRINT_CARD_H + pad;
-  const contentW = Math.max(CARD_WIDTH + pad * 2, layout.bounds.maxX - layout.bounds.minX + pad * 2);
+  const contentMaxY = mapNodeY(layout.bounds.maxY - CARD_HEIGHT) + PRINT_CARD_H + extraBottomBadgeSpace + pad;
+  const contentW = Math.max(PRINT_CARD_W + pad * 2, contentMaxX - contentMinX);
   const contentH = Math.max(PRINT_CARD_H + pad * 2, contentMaxY - contentMinY);
 
-  const scale = Math.min(diagramW / contentW, diagramH / contentH, 2.2);
+  // Allow large scaling (up to 4.5x) so small/medium/collapsed trees print huge, crisp, and crystal clear
+  const scale = Math.min(diagramW / contentW, diagramH / contentH, 4.5);
   const offsetX = diagramX + (diagramW - contentW * scale) / 2 - contentMinX * scale;
   const offsetY = diagramY + (diagramH - contentH * scale) / 2 - contentMinY * scale;
 
@@ -139,59 +346,61 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
     year: 'numeric',
   });
 
-  // Render connectors (mapped cleanly to the spacious portrait-first print cards)
+  // Render connectors (mapped cleanly to the spacious full-detail print cards)
   const connectorSvgs: string[] = [];
   for (const c of layout.connectors) {
     const r = c.relationship;
     const isUncertain =
       r.status === 'uncertain' || r.status === 'disputed' || r.type === 'disputed' || r.type === 'unknown';
     const isNonBio = ['adoptive_parent', 'step_parent', 'foster_parent', 'guardian', 'donor', 'chosen_family'].includes(r.type);
-    const dash = isUncertain ? 'stroke-dasharray="4 6"' : isNonBio ? 'stroke-dasharray="9 5"' : '';
+    const dash = isUncertain ? 'stroke-dasharray="4 6"' : isNonBio ? 'stroke-dasharray="10 6"' : '';
     const nodeA = layout.nodes[r.personAId];
     const nodeB = layout.nodes[r.personBId];
     const parentGen = nodeA?.generation ?? 0;
     const genColor = options.colorByGeneration ? getGenerationStyle(parentGen).border : '#1B4332';
 
+    const x1 = mapPointX(c.x1, nodeA?.x);
     const y1 = mapPointY(c.y1, nodeA?.y);
+    const x2 = mapPointX(c.x2, nodeB?.x);
     const y2 = mapPointY(c.y2, nodeB?.y);
 
     if (c.kind === 'partner') {
-      const mx = (c.x1 + c.x2) / 2;
+      const mx = (x1 + x2) / 2;
       const my = (y1 + y2) / 2;
       const stroke = '#A64B2A';
-      const partnerWidth = Math.max(2.4, 6.2 - parentGen * 1.0).toFixed(1);
+      const partnerWidth = Math.max(2.8, 6.8 - parentGen * 1.0).toFixed(1);
       connectorSvgs.push(`
-        <line x1="${c.x1}" y1="${y1}" x2="${c.x2}" y2="${y2}" stroke="${stroke}" stroke-width="${partnerWidth}" stroke-linecap="round" ${r.status === 'ended' ? 'stroke-dasharray="7 5"' : dash} />
-        <circle cx="${mx}" cy="${my}" r="13" fill="#FFFFFF" stroke="${stroke}" stroke-width="2" />
-        <text x="${mx}" y="${my + 4.5}" text-anchor="middle" font-size="13" font-weight="700" fill="${stroke}">${r.type === 'spouse' ? '♥' : '∞'}</text>
+        <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${partnerWidth}" stroke-linecap="round" ${r.status === 'ended' ? 'stroke-dasharray="8 5"' : dash} />
+        <circle cx="${mx}" cy="${my}" r="15" fill="#FFFFFF" stroke="${stroke}" stroke-width="2.4" />
+        <text x="${mx}" y="${my + 5}" text-anchor="middle" font-size="15" font-weight="800" fill="${stroke}">${r.type === 'spouse' ? '♥' : '∞'}</text>
       `);
     } else if (c.kind === 'twin') {
-      const mx = (c.x1 + c.x2) / 2;
-      const archY = Math.min(y1, y2) - 30;
+      const mx = (x1 + x2) / 2;
+      const archY = Math.min(y1, y2) - 34;
       connectorSvgs.push(`
-        <path d="M ${c.x1} ${y1} Q ${mx} ${archY - 14}, ${c.x2} ${y2}" fill="none" stroke="#7C3AED" stroke-width="3.4" stroke-linecap="round" />
-        <rect x="${mx - 34}" y="${archY - 12}" width="68" height="22" rx="11" fill="#F3E8FF" stroke="#7C3AED" stroke-width="1.8" />
-        <text x="${mx}" y="${archY + 3}" text-anchor="middle" font-size="12" font-weight="700" fill="#6D28D9">Twins</text>
+        <path d="M ${x1} ${y1} Q ${mx} ${archY - 16}, ${x2} ${y2}" fill="none" stroke="#7C3AED" stroke-width="3.8" stroke-linecap="round" />
+        <rect x="${mx - 38}" y="${archY - 13}" width="76" height="24" rx="12" fill="#F3E8FF" stroke="#7C3AED" stroke-width="2" />
+        <text x="${mx}" y="${archY + 3.5}" text-anchor="middle" font-size="13" font-weight="800" fill="#6D28D9">Twins</text>
       `);
     } else if (c.kind === 'parent_child') {
       const stroke = options.layoutMode === 'living_tree' && !isUncertain && !isNonBio ? '#6B4423' : isNonBio ? '#2B5B84' : genColor;
       let d = '';
       if (options.layoutMode === 'living_tree') {
         const midY = (y1 + y2) / 2;
-        d = `M ${c.x1} ${y1} C ${c.x1} ${midY}, ${c.x2} ${midY}, ${c.x2} ${y2}`;
+        d = `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`;
       } else if (options.layoutMode === 'left_to_right') {
-        const midX = c.midX ?? (c.x1 + c.x2) / 2;
-        d = `M ${c.x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${c.x2} ${y2}`;
+        const midX = c.midX !== undefined ? mapNodeX(c.midX) : (x1 + x2) / 2;
+        d = `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`;
       } else if (options.layoutMode === 'radial') {
-        const rcx = layout.radialCenter?.x ?? 1100;
+        const rcx = (layout.radialCenter?.x ?? 1100) * X_SCALE;
         const rcy = (layout.radialCenter?.y ?? 900) * Y_SCALE;
-        const r1 = Math.hypot(c.x1 - rcx, y1 - rcy);
-        const r2 = Math.hypot(c.x2 - rcx, y2 - rcy);
+        const r1 = Math.hypot(x1 - rcx, y1 - rcy);
+        const r2 = Math.hypot(x2 - rcx, y2 - rcy);
         if (r1 < 30 || Math.abs(r2 - r1) < 20) {
-          d = `M ${c.x1} ${y1} L ${c.x2} ${y2}`;
+          d = `M ${x1} ${y1} L ${x2} ${y2}`;
         } else {
-          const a1 = Math.atan2(y1 - rcy, c.x1 - rcx);
-          const a2 = Math.atan2(y2 - rcy, c.x2 - rcx);
+          const a1 = Math.atan2(y1 - rcy, x1 - rcx);
+          const a2 = Math.atan2(y2 - rcy, x2 - rcx);
           const midR = (r1 + r2) / 2;
           const mx1 = rcx + Math.cos(a1) * midR;
           const my1 = rcy + Math.sin(a1) * midR;
@@ -201,31 +410,34 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
           while (delta > Math.PI) delta -= Math.PI * 2;
           while (delta < -Math.PI) delta += Math.PI * 2;
           const sweep = delta >= 0 ? 1 : 0;
-          d = `M ${c.x1} ${y1} L ${mx1.toFixed(1)} ${my1.toFixed(1)} A ${midR.toFixed(1)} ${midR.toFixed(1)} 0 0 ${sweep} ${mx2.toFixed(1)} ${my2.toFixed(1)} L ${c.x2} ${y2}`;
+          d = `M ${x1} ${y1} L ${mx1.toFixed(1)} ${my1.toFixed(1)} A ${midR.toFixed(1)} ${midR.toFixed(1)} 0 0 ${sweep} ${mx2.toFixed(1)} ${my2.toFixed(1)} L ${x2} ${y2}`;
         }
       } else {
         const midY = (y1 + y2) / 2;
-        d = `M ${c.x1} ${y1} L ${c.x1} ${midY} L ${c.x2} ${midY} L ${c.x2} ${y2}`;
+        d = `M ${x1} ${y1} L ${x1} ${midY} L ${x2} ${midY} L ${x2} ${y2}`;
       }
       const maxParentGen = Math.max(1, layout.maxGeneration - 1);
       const genRatio = Math.min(1, Math.max(0, parentGen / maxParentGen));
-      const branchWidth = (7.8 - genRatio * 5.6).toFixed(1);
+      const branchWidth = (8.6 - genRatio * 5.8).toFixed(1);
       connectorSvgs.push(
         `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${branchWidth}" stroke-linecap="round" stroke-linejoin="round" ${dash} />`
       );
     } else {
       connectorSvgs.push(
-        `<line x1="${c.x1}" y1="${y1}" x2="${c.x2}" y2="${y2}" stroke="#64748B" stroke-width="2.2" stroke-dasharray="6 4" />`
+        `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#64748B" stroke-width="2.6" stroke-dasharray="6 4" />`
       );
     }
   }
 
-  // Render crisp vector person cards with HUGE, crystal-clear 148×148 portraits!
+  // Render crisp, large, full-detail vector person cards
   const cardSvgs: string[] = [];
   const clipDefs: string[] = [];
   for (const person of options.people) {
     const node = layout.nodes[person.id];
-    if (!node) continue;
+    const plan = cardPlans.get(person.id);
+    if (!node || !plan) continue;
+
+    const px = mapNodeX(node.x);
     const py = mapNodeY(node.y);
     const isDeceased = person.lifeStatus === 'deceased';
     const isTwin = twinIds.has(person.id);
@@ -236,112 +448,167 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
     const badgeBg = isDeceased ? '#FEE2E2' : options.colorByGeneration ? genStyle.soft : '#E6F2EC';
     const badgeCol = isDeceased ? '#991B1B' : options.colorByGeneration ? genStyle.border : '#1B4332';
 
-    const dobText = formatUncertainDate(person.birthDate);
-    const dodText = isDeceased && person.deathDate?.date ? formatUncertainDate(person.deathDate) : '';
-    const ageText = computeAgeLabel(person.birthDate, person.deathDate, person.lifeStatus);
-    const statusLine = `${person.sexGender || '—'} · ${isDeceased ? 'Deceased' : person.lifeStatus === 'living' ? 'Living' : 'Unknown'}${ageText ? ` · ${ageText}` : ''}`;
-
     const photoUri = options.photoDataUrls?.[person.id];
     const clipId = `clip_${person.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
-    const initials = person.displayName
+    const initials = getFullUnabbreviatedName(person)
       .split(/\s+/)
       .filter(Boolean)
       .slice(0, 2)
       .map((s) => s[0]?.toUpperCase() || '')
       .join('');
 
-    // HUGE 148×148 rounded-square portrait centered prominently at the top of every card!
-    const photoSize = 148;
-    const photoX = Math.round((CARD_WIDTH - photoSize) / 2);
-    const photoY = 20;
-    const cx = CARD_WIDTH / 2;
+    const photoX = Math.round((PRINT_CARD_W - PHOTO_SIZE) / 2);
+    const photoY = 22;
+    const cx = PRINT_CARD_W / 2;
 
     if (photoUri) {
       clipDefs.push(
-        `<clipPath id="${clipId}"><rect x="${photoX}" y="${photoY}" width="${photoSize}" height="${photoSize}" rx="16" /></clipPath>`
+        `<clipPath id="${clipId}"><rect x="${photoX}" y="${photoY}" width="${PHOTO_SIZE}" height="${PHOTO_SIZE}" rx="18" /></clipPath>`
       );
     }
 
-    // Build centered badges row (Gen + optional Deceased + optional Twin)
+    // Full unabbreviated name (multi-line wrapped, NEVER truncated)
+    let cursorY = photoY + PHOTO_SIZE + 28;
+    const nameSvg = plan.fullNameLines
+      .map((line) => {
+        const y = cursorY;
+        cursorY += 23;
+        return `<text x="${cx}" y="${y}" text-anchor="middle" font-size="18.5" font-weight="800" fill="${isDeceased ? '#7F1D1D' : '#0F172A'}">${esc(line)}</text>`;
+      })
+      .join('');
+
+    // Aliases (full, if present)
+    const aliasSvg = plan.aliasLines
+      .map((line) => {
+        const y = cursorY - 2;
+        cursorY += 16;
+        return `<text x="${cx}" y="${y}" text-anchor="middle" font-size="12" font-style="italic" font-weight="600" fill="#475569">${esc(line)}</text>`;
+      })
+      .join('');
+
+    // Badges row (Generation + optional Birth Order #1 + optional Deceased + optional Twin)
+    const pillsY = cursorY - 8;
     const pillWidths: Array<{ w: number; bg: string; border: string; col: string; text: string }> = [
-      { w: 50, bg: badgeBg, border: borderCol, col: badgeCol, text: `Gen ${node.generation + 1}` },
+      { w: 62, bg: badgeBg, border: borderCol, col: badgeCol, text: `Gen ${node.generation + 1}` },
     ];
+    if (typeof person.birthOrder === 'number' && Number.isFinite(person.birthOrder) && person.birthOrder > 0) {
+      pillWidths.push({
+        w: person.birthOrder === 1 ? 82 : 42,
+        bg: '#FEF3C7',
+        border: '#B45309',
+        col: '#92400E',
+        text: person.birthOrder === 1 ? '#1 Firstborn' : `#${person.birthOrder}`,
+      });
+    }
     if (isDeceased) {
-      pillWidths.push({ w: 72, bg: '#FEE2E2', border: '#DC2626', col: '#991B1B', text: 'DECEASED' });
+      pillWidths.push({ w: 80, bg: '#FEE2E2', border: '#DC2626', col: '#991B1B', text: 'DECEASED' });
     }
     if (isTwin) {
-      pillWidths.push({ w: 52, bg: '#F3E8FF', border: '#7C3AED', col: '#6D28D9', text: 'TWIN' });
+      pillWidths.push({ w: 56, bg: '#F3E8FF', border: '#7C3AED', col: '#6D28D9', text: 'TWIN' });
     }
     const totalPillW = pillWidths.reduce((s, p) => s + p.w, 0) + (pillWidths.length - 1) * 6;
-    let pillCursor = Math.round((CARD_WIDTH - totalPillW) / 2);
+    let pillCursor = Math.round((PRINT_CARD_W - totalPillW) / 2);
     const pillsSvg = pillWidths
       .map((p) => {
-        const px = pillCursor;
+        const pillX = pillCursor;
         pillCursor += p.w + 6;
         return `
-          <rect x="${px}" y="198" width="${p.w}" height="19" rx="9.5" fill="${p.bg}" stroke="${p.border}" stroke-width="1.2" />
-          <text x="${px + p.w / 2}" y="211" text-anchor="middle" font-size="9.5" font-weight="800" fill="${p.col}">${p.text}</text>
+          <rect x="${pillX}" y="${pillsY}" width="${p.w}" height="22" rx="11" fill="${p.bg}" stroke="${p.border}" stroke-width="1.4" />
+          <text x="${pillX + p.w / 2}" y="${pillsY + 14.5}" text-anchor="middle" font-size="10.5" font-weight="800" fill="${p.col}">${p.text}</text>
         `;
       })
       .join('');
 
-    cardSvgs.push(`
-      <g transform="translate(${node.x}, ${py})">
-        <rect x="4" y="6" width="${CARD_WIDTH}" height="${PRINT_CARD_H}" rx="14" fill="#0F172A" opacity="0.1" />
-        <rect x="0" y="0" width="${CARD_WIDTH}" height="${PRINT_CARD_H}" rx="14" fill="${cardBg}" stroke="${borderCol}" stroke-width="${isDeceased ? 3 : 1.8}" />
-        <path d="M 14 0 L ${CARD_WIDTH - 14} 0 Q ${CARD_WIDTH} 0, ${CARD_WIDTH} 14 L ${CARD_WIDTH} 14 L 0 14 L 0 14 Q 0 0, 14 0 Z" fill="${topBarCol}" />
+    // Full details lines (high-contrast, legible, zero truncation)
+    let detailY = pillsY + 40;
+    const detailsSvg = plan.detailLines
+      .map((item) => {
+        const y = detailY;
+        detailY += 18;
+        return `<text x="${cx}" y="${y}" text-anchor="middle" font-size="13" font-weight="${item.bold ? '700' : '500'}" fill="${item.color || '#1F2937'}">${esc(item.text)}</text>`;
+      })
+      .join('');
 
-        <!-- HUGE 148×148 Portrait Frame -->
-        <rect x="${photoX - 4}" y="${photoY - 4}" width="${photoSize + 8}" height="${photoSize + 8}" rx="19" fill="#FFFFFF" stroke="${borderCol}" stroke-width="3" />
+    // Prominent collapsed-generation child count badge anchored cleanly beneath the parent card
+    let collapsedBadgeSvg = '';
+    if (plan.hiddenChildrenCount > 0) {
+      const childLabel =
+        plan.hiddenChildrenCount === 1 ? '1 Child' : `${plan.hiddenChildrenCount} Children`;
+      const pillW = 166;
+      const pillH = 34;
+      const badgeX = Math.round((PRINT_CARD_W - pillW) / 2);
+      const badgeY = PRINT_CARD_H + 14;
+      const pillFill = isDeceased ? '#B91C1C' : borderCol;
+      collapsedBadgeSvg = `
+        <line x1="${cx}" y1="${PRINT_CARD_H}" x2="${cx}" y2="${badgeY}" stroke="${pillFill}" stroke-width="4" />
+        <rect x="${badgeX}" y="${badgeY}" width="${pillW}" height="${pillH}" rx="17" fill="${pillFill}" stroke="#FFFFFF" stroke-width="2.5" />
+        <text x="${cx}" y="${badgeY + 22}" text-anchor="middle" font-size="14.5" font-weight="800" fill="#FFFFFF">▼ ${esc(childLabel)}</text>
+      `;
+    }
+
+    cardSvgs.push(`
+      <g transform="translate(${px}, ${py})">
+        <rect x="5" y="7" width="${PRINT_CARD_W}" height="${PRINT_CARD_H}" rx="16" fill="#0F172A" opacity="0.12" />
+        <rect x="0" y="0" width="${PRINT_CARD_W}" height="${PRINT_CARD_H}" rx="16" fill="${cardBg}" stroke="${borderCol}" stroke-width="${isDeceased ? 3.5 : 2.4}" />
+        <path d="M 16 0 L ${PRINT_CARD_W - 16} 0 Q ${PRINT_CARD_W} 0, ${PRINT_CARD_W} 16 L ${PRINT_CARD_W} 16 L 0 16 L 0 16 Q 0 0, 16 0 Z" fill="${topBarCol}" />
+
+        <!-- Large 164×164 Portrait Frame -->
+        <rect x="${photoX - 4}" y="${photoY - 4}" width="${PHOTO_SIZE + 8}" height="${PHOTO_SIZE + 8}" rx="21" fill="#FFFFFF" stroke="${borderCol}" stroke-width="3.5" />
         ${
           photoUri
-            ? `<image href="${photoUri}" x="${photoX}" y="${photoY}" width="${photoSize}" height="${photoSize}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clipId})" />`
-            : `<rect x="${photoX}" y="${photoY}" width="${photoSize}" height="${photoSize}" rx="16" fill="${badgeBg}" />
-               <text x="${cx}" y="${photoY + photoSize / 2 + 16}" text-anchor="middle" font-size="44" font-weight="800" fill="${badgeCol}">${esc(initials || '?')}</text>`
+            ? `<image href="${photoUri}" x="${photoX}" y="${photoY}" width="${PHOTO_SIZE}" height="${PHOTO_SIZE}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clipId})" />`
+            : `<rect x="${photoX}" y="${photoY}" width="${PHOTO_SIZE}" height="${PHOTO_SIZE}" rx="18" fill="${badgeBg}" />
+               <text x="${cx}" y="${photoY + PHOTO_SIZE / 2 + 18}" text-anchor="middle" font-size="48" font-weight="800" fill="${badgeCol}">${esc(initials || '?')}</text>`
         }
 
-        <text x="${cx}" y="190" text-anchor="middle" font-size="16" font-weight="800" fill="${isDeceased ? '#7F1D1D' : '#111827'}">${esc(truncate(person.displayName, 24))}</text>
+        ${nameSvg}
+        ${aliasSvg}
         ${pillsSvg}
-
-        <text x="${cx}" y="233" text-anchor="middle" font-size="11.5" font-weight="600" fill="${isDeceased ? '#991B1B' : '#374151'}">${esc(truncate(statusLine, 34))}</text>
-        <text x="${cx}" y="250" text-anchor="middle" font-size="11" fill="#4B5563">Born: ${esc(truncate(dobText, 24))}${dodText ? ` · Died: ${esc(truncate(dodText, 16))}` : ''}</text>
-        ${person.birthPlace ? `<text x="${cx}" y="268" text-anchor="middle" font-size="10.5" fill="#6B7280">${esc(truncate(person.birthPlace, 34))}</text>` : ''}
+        ${detailsSvg}
+        ${collapsedBadgeSvg}
       </g>
     `);
   }
 
-  // Legend pills (only show visible generations)
+  // Legend pills (only show visible generations + collapsed-children indicator when active)
   const legendY = viewHeight - margin - footerH - legendH;
   const legendItems: string[] = [];
-  let lx = margin + 28;
+  let lx = margin + 24;
   const maxGenLegend = Math.min(totalGenerations, GENERATION_PALETTE.length);
   for (let i = 0; i < maxGenLegend; i += 1) {
     if (options.hiddenGenerations?.has(i)) continue;
     const st = getGenerationStyle(i);
     legendItems.push(`
-      <rect x="${lx}" y="${legendY + 14}" width="84" height="30" rx="15" fill="${st.soft}" stroke="${st.border}" stroke-width="2" />
-      <text x="${lx + 42}" y="${legendY + 34}" text-anchor="middle" font-size="14" font-weight="700" fill="${st.border}">Gen ${i + 1}</text>
+      <rect x="${lx}" y="${legendY + 12}" width="84" height="30" rx="15" fill="${st.soft}" stroke="${st.border}" stroke-width="2" />
+      <text x="${lx + 42}" y="${legendY + 32}" text-anchor="middle" font-size="14" font-weight="700" fill="${st.border}">Gen ${i + 1}</text>
     `);
-    lx += 98;
+    lx += 96;
   }
   legendItems.push(`
-    <rect x="${lx}" y="${legendY + 14}" width="136" height="30" rx="15" fill="#FEE2E2" stroke="#DC2626" stroke-width="2" />
-    <text x="${lx + 68}" y="${legendY + 34}" text-anchor="middle" font-size="14" font-weight="700" fill="#991B1B">Deceased (Red)</text>
+    <rect x="${lx}" y="${legendY + 12}" width="136" height="30" rx="15" fill="#FEE2E2" stroke="#DC2626" stroke-width="2" />
+    <text x="${lx + 68}" y="${legendY + 32}" text-anchor="middle" font-size="14" font-weight="700" fill="#991B1B">Deceased (Red)</text>
   `);
-  lx += 150;
+  lx += 148;
   legendItems.push(`
-    <rect x="${lx}" y="${legendY + 14}" width="118" height="30" rx="15" fill="#F3E8FF" stroke="#7C3AED" stroke-width="2" />
-    <text x="${lx + 59}" y="${legendY + 34}" text-anchor="middle" font-size="14" font-weight="700" fill="#6D28D9">Twins Bridge</text>
+    <rect x="${lx}" y="${legendY + 12}" width="118" height="30" rx="15" fill="#F3E8FF" stroke="#7C3AED" stroke-width="2" />
+    <text x="${lx + 59}" y="${legendY + 32}" text-anchor="middle" font-size="14" font-weight="700" fill="#6D28D9">Twins Bridge</text>
   `);
-  lx += 132;
+  lx += 130;
   legendItems.push(`
-    <rect x="${lx}" y="${legendY + 14}" width="136" height="30" rx="15" fill="#FFF7ED" stroke="#A64B2A" stroke-width="2" />
-    <text x="${lx + 68}" y="${legendY + 34}" text-anchor="middle" font-size="14" font-weight="700" fill="#A64B2A">♥ Spouse / Partner</text>
+    <rect x="${lx}" y="${legendY + 12}" width="142" height="30" rx="15" fill="#FFF7ED" stroke="#A64B2A" stroke-width="2" />
+    <text x="${lx + 71}" y="${legendY + 32}" text-anchor="middle" font-size="14" font-weight="700" fill="#A64B2A">♥ Spouse / Partner</text>
   `);
+  if (anyCollapsedChildrenBadge) {
+    lx += 154;
+    legendItems.push(`
+      <rect x="${lx}" y="${legendY + 12}" width="218" height="30" rx="15" fill="#1B4332" stroke="#1B4332" stroke-width="2" />
+      <text x="${lx + 109}" y="${legendY + 32}" text-anchor="middle" font-size="13.5" font-weight="700" fill="#FFFFFF">▼ N Children (Collapsed Gen)</text>
+    `);
+  }
 
   const footerY = viewHeight - margin - footerH;
-  const titleFontSize = Math.round(Math.max(38, headerH * 0.34));
-  const subFontSize = Math.round(Math.max(18, headerH * 0.14));
+  const titleFontSize = Math.round(Math.max(36, headerH * 0.36));
+  const subFontSize = Math.round(Math.max(17, headerH * 0.15));
 
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${widthMm}mm" height="${heightMm}mm" viewBox="0 0 ${viewWidth} ${viewHeight}" font-family="'Segoe UI', system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif">
@@ -367,13 +634,13 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
   <rect x="${margin + 16}" y="${margin + 16}" width="${viewWidth - (margin + 16) * 2}" height="${headerH - 16}" rx="12" fill="url(#kwHeaderGrad)" />
   <line x1="${margin + 16}" y1="${margin + headerH - 4}" x2="${viewWidth - margin - 16}" y2="${margin + headerH - 4}" stroke="#C9A227" stroke-width="4" />
 
-  <text x="${margin + 52}" y="${margin + Math.round(headerH * 0.48)}" font-size="${titleFontSize}" font-weight="800" fill="#FFFFFF" letter-spacing="0.5">${esc(options.treeName)}</text>
-  <text x="${margin + 52}" y="${margin + Math.round(headerH * 0.77)}" font-size="${subFontSize}" fill="#D8F3DC" font-weight="500">${esc(options.subtitle || 'Private Family Lineage, Heritage & Generations')}</text>
+  <text x="${margin + 48}" y="${margin + Math.round(headerH * 0.49)}" font-size="${titleFontSize}" font-weight="800" fill="#FFFFFF" letter-spacing="0.5">${esc(options.treeName)}</text>
+  <text x="${margin + 48}" y="${margin + Math.round(headerH * 0.78)}" font-size="${subFontSize}" fill="#D8F3DC" font-weight="500">${esc(options.subtitle || 'Private Family Lineage, Heritage & Generations')}</text>
 
   <!-- Right-side Header Stats Pill -->
-  <rect x="${viewWidth - margin - 430}" y="${margin + Math.round(headerH * 0.25)}" width="380" height="${Math.round(headerH * 0.52)}" rx="12" fill="#0D261A" fill-opacity="0.55" stroke="#C9A227" stroke-width="1.5" />
-  <text x="${viewWidth - margin - 240}" y="${margin + Math.round(headerH * 0.49)}" text-anchor="middle" font-size="${Math.round(subFontSize * 1.02)}" font-weight="700" fill="#FFFFFF">${totalPeople} Relatives · ${esc(genSummaryText)}</text>
-  <text x="${viewWidth - margin - 240}" y="${margin + Math.round(headerH * 0.69)}" text-anchor="middle" font-size="${Math.round(subFontSize * 0.85)}" fill="#FDE68A">${deceasedCount} Deceased · ${options.paperSize} ${options.orientation === 'landscape' ? 'Landscape' : 'Portrait'}</text>
+  <rect x="${viewWidth - margin - 430}" y="${margin + Math.round(headerH * 0.24)}" width="380" height="${Math.round(headerH * 0.54)}" rx="12" fill="#0D261A" fill-opacity="0.55" stroke="#C9A227" stroke-width="1.5" />
+  <text x="${viewWidth - margin - 240}" y="${margin + Math.round(headerH * 0.48)}" text-anchor="middle" font-size="${Math.round(subFontSize * 1.02)}" font-weight="700" fill="#FFFFFF">${totalPeople} Relatives · ${esc(genSummaryText)}</text>
+  <text x="${viewWidth - margin - 240}" y="${margin + Math.round(headerH * 0.7)}" text-anchor="middle" font-size="${Math.round(subFontSize * 0.86)}" fill="#FDE68A">${deceasedCount} Deceased · ${options.paperSize} ${options.orientation === 'landscape' ? 'Landscape' : 'Portrait'}</text>
 
   <!-- Main Scaled Family Tree Vector Canvas -->
   <g transform="translate(${offsetX.toFixed(2)}, ${offsetY.toFixed(2)}) scale(${scale.toFixed(4)})">
@@ -387,11 +654,11 @@ export function renderTreePosterSvg(options: TreePrintOptions): {
 
   <!-- Crisp Archival Footer -->
   <rect x="${margin + 16}" y="${footerY}" width="${viewWidth - (margin + 16) * 2}" height="${footerH - 16}" rx="10" fill="#1B4332" fill-opacity="0.08" />
-  <text x="${margin + 40}" y="${footerY + Math.round((footerH - 16) * 0.46)}" font-size="16" font-weight="700" fill="#1B4332">${esc(options.treeName)} — Private Family Heritage Record</text>
-  <text x="${margin + 40}" y="${footerY + Math.round((footerH - 16) * 0.78)}" font-size="13.5" fill="#4B5563">${esc(options.footerNote || 'Preserved with care for current and future generations. Not for public indexing.')}</text>
+  <text x="${margin + 36}" y="${footerY + Math.round((footerH - 16) * 0.46)}" font-size="16" font-weight="700" fill="#1B4332">${esc(options.treeName)} — Private Family Heritage Record</text>
+  <text x="${margin + 36}" y="${footerY + Math.round((footerH - 16) * 0.78)}" font-size="13.5" fill="#374151">${esc(options.footerNote || 'Preserved with care for current and future generations. Not for public indexing.')}</text>
 
-  <text x="${viewWidth - margin - 40}" y="${footerY + Math.round((footerH - 16) * 0.46)}" text-anchor="end" font-size="15" font-weight="600" fill="#1B4332">Printed ${esc(printedDate)}${options.preparedBy ? ` · Prepared by ${esc(options.preparedBy)}` : ''}</text>
-  <text x="${viewWidth - margin - 40}" y="${footerY + Math.round((footerH - 16) * 0.78)}" text-anchor="end" font-size="13" fill="#4B5563">KinWeave Family Tree · ${options.paperSize} (${widthMm}×${heightMm} mm) Vector High-Resolution</text>
+  <text x="${viewWidth - margin - 36}" y="${footerY + Math.round((footerH - 16) * 0.46)}" text-anchor="end" font-size="15" font-weight="600" fill="#1B4332">Printed ${esc(printedDate)}${options.preparedBy ? ` · Prepared by ${esc(options.preparedBy)}` : ''}</text>
+  <text x="${viewWidth - margin - 36}" y="${footerY + Math.round((footerH - 16) * 0.78)}" text-anchor="end" font-size="13" fill="#374151">KinWeave Family Tree · ${options.paperSize} (${widthMm}×${heightMm} mm) Vector High-Resolution</text>
 </svg>`;
 
   return { svg, widthMm, heightMm, viewWidth, viewHeight };

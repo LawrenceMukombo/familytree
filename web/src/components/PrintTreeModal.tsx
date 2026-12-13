@@ -26,6 +26,7 @@ export function PrintTreeModal({
   relationships,
   initialLayoutMode,
   initialHiddenGenerations,
+  initialCollapsedIds,
   onClose,
 }: {
   treeId: string;
@@ -35,6 +36,7 @@ export function PrintTreeModal({
   relationships: Relationship[];
   initialLayoutMode: TreeLayoutMode;
   initialHiddenGenerations?: Set<number>;
+  initialCollapsedIds?: Set<string>;
   onClose: () => void;
 }) {
   const [paperSize, setPaperSize] = useState<PaperSizeKey>('A0');
@@ -45,6 +47,13 @@ export function PrintTreeModal({
   const [footerNote, setFooterNote] = useState('Preserved with care for current and future generations.');
   const [hiddenGenerations, setHiddenGenerations] = useState<Set<number>>(
     () => new Set(initialHiddenGenerations ? Array.from(initialHiddenGenerations) : [])
+  );
+  const [respectCollapsedBranches, setRespectCollapsedBranches] = useState<boolean>(
+    () => Boolean(initialCollapsedIds && initialCollapsedIds.size > 0)
+  );
+  const activeCollapsedIds = useMemo(
+    () => (respectCollapsedBranches && initialCollapsedIds ? initialCollapsedIds : new Set<string>()),
+    [respectCollapsedBranches, initialCollapsedIds]
   );
   const [photoDataUrls, setPhotoDataUrls] = useState<Record<string, string>>({});
   const [loadingPhotos, setLoadingPhotos] = useState(false);
@@ -122,6 +131,7 @@ export function PrintTreeModal({
         orientation,
         layoutMode,
         colorByGeneration,
+        collapsedIds: activeCollapsedIds,
         hiddenGenerations,
         photoDataUrls,
         people,
@@ -136,6 +146,7 @@ export function PrintTreeModal({
       orientation,
       layoutMode,
       colorByGeneration,
+      activeCollapsedIds,
       hiddenGenerations,
       photoDataUrls,
       people,
@@ -208,8 +219,8 @@ export function PrintTreeModal({
       const url = URL.createObjectURL(svgBlob);
       const img = new Image();
       img.onload = () => {
-        // Ultra-HD target (up to 5600px on the longest edge while staying safe for browser canvas limits)
-        const maxEdge = paperSize === 'A0' || paperSize === 'A1' ? 5600 : 4096;
+        // Ultra-HD target (up to 6400px on the longest edge for razor-sharp A0/A1 wall posters)
+        const maxEdge = paperSize === 'A0' || paperSize === 'A1' ? 6400 : 4800;
         const aspect = poster.viewWidth / poster.viewHeight;
         const cw = aspect >= 1 ? maxEdge : Math.round(maxEdge * aspect);
         const ch = aspect >= 1 ? Math.round(maxEdge / aspect) : maxEdge;
@@ -312,6 +323,16 @@ export function PrintTreeModal({
               />
               Color-code cards by generation (Deceased always Red)
             </label>
+            {initialCollapsedIds && initialCollapsedIds.size > 0 && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600, marginTop: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={respectCollapsedBranches}
+                  onChange={(e) => setRespectCollapsedBranches(e.target.checked)}
+                />
+                Keep collapsed branches ({initialCollapsedIds.size}) &amp; show child counts
+              </label>
+            )}
           </div>
           <div className="field-group">
             <label htmlFor="pr-sub">Header Subtitle</label>
