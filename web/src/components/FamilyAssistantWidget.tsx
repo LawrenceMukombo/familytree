@@ -78,15 +78,17 @@ export function FamilyAssistantWidget() {
         onClick={() => setOpen((v) => !v)}
         style={{
           position: 'fixed',
-          right: 18,
-          bottom: 72,
+          right: 12,
+          bottom: 'calc(70px + env(safe-area-inset-bottom, 0px))',
           zIndex: 960,
           borderRadius: 999,
-          padding: '10px 16px',
+          padding: '8px 14px',
+          minHeight: 40,
           boxShadow: '0 6px 20px rgba(27, 67, 50, 0.35)',
         }}
       >
-        {open ? '✕ Close Assistant' : '✦ Ask Family AI'}
+        {open ? '✕' : '✦'} <span className="hide-on-mobile">{open ? 'Close Assistant' : 'Ask Family AI'}</span>
+        <span style={{ display: 'inline' }}>{open ? '' : ' AI'}</span>
       </button>
 
       {open && (
@@ -96,10 +98,10 @@ export function FamilyAssistantWidget() {
           className="card"
           style={{
             position: 'fixed',
-            right: 18,
-            bottom: 124,
-            width: 'min(410px, calc(100vw - 24px))',
-            height: 'min(540px, calc(100vh - 150px))',
+            right: 10,
+            bottom: 'calc(118px + env(safe-area-inset-bottom, 0px))',
+            width: 'min(410px, calc(100vw - 20px))',
+            height: 'min(520px, calc(100dvh - 140px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)))',
             zIndex: 970,
             display: 'flex',
             flexDirection: 'column',

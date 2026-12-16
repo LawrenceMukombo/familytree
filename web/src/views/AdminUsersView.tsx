@@ -341,7 +341,7 @@ export function AdminUsersView() {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
             <select
               className="select"
-              style={{ width: 'auto', minWidth: 180 }}
+              style={{ flex: '1 1 150px', maxWidth: '100%' }}
               aria-label="Filter by user"
               value={auditUserId}
               onChange={(e) => {
@@ -358,7 +358,7 @@ export function AdminUsersView() {
             </select>
             <select
               className="select"
-              style={{ width: 'auto', minWidth: 170 }}
+              style={{ flex: '1 1 150px', maxWidth: '100%' }}
               aria-label="Filter by family tree"
               value={auditTreeId}
               onChange={(e) => {
@@ -373,7 +373,7 @@ export function AdminUsersView() {
             </select>
             <select
               className="select"
-              style={{ width: 'auto', minWidth: 165 }}
+              style={{ flex: '1 1 150px', maxWidth: '100%' }}
               aria-label="Filter by action category"
               value={auditAction}
               onChange={(e) => {

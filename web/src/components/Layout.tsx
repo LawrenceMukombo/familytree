@@ -303,7 +303,7 @@ export function Layout({
 
       <div className="main-area">
         <header className="topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div className="topbar-left" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <button
               type="button"
               className="btn btn-sm"
@@ -311,14 +311,16 @@ export function Layout({
               title={sidebarCollapsed ? 'Show navigation sidebar' : 'Hide navigation sidebar for more tree space'}
               onClick={toggleSidebar}
             >
-              {sidebarCollapsed ? '☰ Menu' : '« Hide Menu'}
+              {sidebarCollapsed ? '☰' : '«'} <span className="hide-on-mobile">{sidebarCollapsed ? 'Menu' : 'Hide Menu'}</span>
             </button>
-            <strong style={{ fontSize: '1.05rem' }}>{activeTree ? activeTree.name : 'Welcome to KinWeave'}</strong>
-            {activeTree?.role && <span className="badge badge-primary">Role: {activeTree.role}</span>}
-            {activeTree && <span className="badge">Private Tree</span>}
+            <strong className="topbar-tree-title" style={{ fontSize: '1.05rem' }}>
+              {activeTree ? activeTree.name : 'Welcome to KinWeave'}
+            </strong>
+            {activeTree?.role && <span className="badge badge-primary hide-on-mobile">Role: {activeTree.role}</span>}
+            {activeTree && <span className="badge hide-on-mobile">Private Tree</span>}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div className="topbar-right" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             {activeTab === 'tree' && (
               <button
                 type="button"
@@ -326,7 +328,7 @@ export function Layout({
                 title="Hide sidebar and top bar for maximum full-screen tree viewing"
                 onClick={() => setFocusMode(true)}
               >
-                ⛶ Full Tree View
+                ⛶ <span className="hide-on-mobile">Full Tree View</span>
               </button>
             )}
             {lastUndo && (
@@ -372,21 +374,22 @@ export function Layout({
       {/* Mobile bottom navigation */}
       <nav className="mobile-nav" aria-label="Mobile navigation">
         {([
-          'tree',
-          'people',
-          'stories',
-          'discover',
-          'activity',
-          ...(user?.isSystemAdmin ? (['users'] as NavTab[]) : []),
-          'settings',
-        ] as NavTab[]).map((tab) => (
+          { id: 'tree', icon: '🌳', label: 'Tree' },
+          { id: 'people', icon: '👥', label: 'People' },
+          { id: 'stories', icon: '📖', label: 'Stories' },
+          { id: 'discover', icon: '🧭', label: 'Discover' },
+          { id: 'activity', icon: '🔄', label: 'Sync' },
+          ...(user?.isSystemAdmin ? [{ id: 'users', icon: '🛡️', label: 'Admin' }] : []),
+          { id: 'settings', icon: '⚙️', label: 'Settings' },
+        ] as Array<{ id: NavTab; icon: string; label: string }>).map((item) => (
           <button
-            key={tab}
+            key={item.id}
             type="button"
-            className={activeTab === tab ? 'active' : ''}
-            onClick={() => handleNavClick(tab)}
+            className={activeTab === item.id ? 'active' : ''}
+            onClick={() => handleNavClick(item.id)}
           >
-            <span>{tab === 'users' ? 'Admin' : tab.charAt(0).toUpperCase() + tab.slice(1)}</span>
+            <span className="mobile-nav-icon" aria-hidden="true">{item.icon}</span>
+            <span>{item.label}</span>
           </button>
         ))}
       </nav>

@@ -61,6 +61,9 @@ html, body {
   font-size: var(--font-size-base);
   line-height: 1.5;
   height: 100%;
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: contain;
 }
 
 .skip-link {
@@ -181,7 +184,7 @@ button, input, select, textarea {
 }
 .focus-exit-bar {
   position: fixed;
-  top: 10px;
+  top: calc(10px + env(safe-area-inset-top, 0px));
   right: 12px;
   z-index: 60;
   display: flex;
@@ -496,6 +499,44 @@ button, input, select, textarea {
 
 .table-wrap {
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+
+/* Floating thumb-friendly zoom/fit HUD on the tree canvas */
+.tree-canvas-hud {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 6px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.14);
+  backdrop-filter: blur(6px);
+}
+.tree-canvas-hud button {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+}
+.tree-canvas-hud button:active {
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 table {
   width: 100%;
@@ -522,6 +563,9 @@ th {
 }
 
 @media (max-width: 860px) {
+  .hide-on-mobile {
+    display: none !important;
+  }
   .sidebar {
     display: none;
   }
@@ -534,6 +578,8 @@ th {
     width: min(300px, 86vw);
     z-index: 980;
     overflow-y: auto;
+    padding-top: calc(14px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
     box-shadow: 8px 0 32px rgba(0, 0, 0, 0.28);
   }
   .mobile-drawer-backdrop {
@@ -544,21 +590,45 @@ th {
     z-index: 970;
   }
   .topbar {
-    padding: 8px 10px;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px 10px;
     gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .topbar-left {
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+  }
+  .topbar-tree-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.96rem !important;
+  }
+  .topbar-right {
+    flex-shrink: 0;
+    gap: 4px !important;
   }
   .content-body {
-    padding: 10px 10px 84px 10px;
+    padding: 8px 8px calc(80px + env(safe-area-inset-bottom, 0px)) 8px;
+  }
+  .card {
+    padding: 12px;
   }
   .grid-2,
   .grid-3 {
     grid-template-columns: 1fr;
-    gap: 12px;
+    gap: 10px;
+  }
+  .input, .select, .textarea {
+    font-size: 16px;
+    min-height: 42px;
   }
   .tree-workspace {
     height: auto;
-    min-height: calc(100dvh - 135px);
-    gap: 8px;
+    min-height: calc(100dvh - 130px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    gap: 6px;
   }
   .tree-toolbar {
     padding: 8px;
@@ -570,33 +640,48 @@ th {
     flex: 1 1 140px;
   }
   .tree-canvas-wrap {
-    min-height: 62dvh;
-    height: 62dvh;
+    min-height: 64dvh;
+    height: calc(100dvh - 195px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   }
   .app-shell.focus-mode .tree-workspace {
-    height: calc(100dvh - 16px);
-    min-height: calc(100dvh - 16px);
+    height: calc(100dvh - 12px - env(safe-area-inset-top, 0px));
+    min-height: calc(100dvh - 12px - env(safe-area-inset-top, 0px));
   }
   .app-shell.focus-mode .tree-canvas-wrap {
-    min-height: calc(100dvh - 100px);
-    height: calc(100dvh - 100px);
+    min-height: calc(100dvh - 64px - env(safe-area-inset-top, 0px));
+    height: calc(100dvh - 64px - env(safe-area-inset-top, 0px));
   }
-  .drawer {
+  .drawer-panel {
     width: 100vw;
     max-width: 100vw;
-    padding: 14px;
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(24px + env(safe-area-inset-bottom, 0px)) 14px;
+  }
+  .modal-backdrop {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 8px calc(8px + env(safe-area-inset-bottom, 0px)) 8px;
+    align-items: flex-end;
   }
   .modal-panel {
-    width: 96vw;
-    max-height: 90dvh;
+    width: 100%;
+    max-width: 100% !important;
+    max-height: calc(92dvh - env(safe-area-inset-top, 0px));
     padding: 14px;
+    border-radius: 16px 16px 12px 12px;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
   }
   .btn {
     min-height: 40px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
   }
   .btn-sm {
     min-height: 36px;
+    padding: 5px 10px;
+  }
+  th, td {
+    padding: 8px 8px;
+    font-size: 0.88rem;
   }
   .mobile-nav {
     display: flex;
@@ -608,28 +693,53 @@ th {
     border-top: 1px solid var(--border);
     z-index: 900;
     justify-content: space-around;
-    padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px)) 4px;
+    padding: 4px 2px calc(6px + env(safe-area-inset-bottom, 0px)) 2px;
     overflow-x: auto;
-    gap: 2px;
+    gap: 0;
+    box-shadow: 0 -2px 12px rgba(15, 23, 42, 0.08);
   }
   .mobile-nav button {
     flex: 1 0 auto;
-    min-width: 52px;
+    min-width: 50px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 2px;
     border: none;
+    border-top: 2.5px solid transparent;
     background: transparent;
-    padding: 6px 4px;
-    font-size: 0.72rem;
+    padding: 5px 4px 4px 4px;
+    font-size: 0.68rem;
     font-weight: 600;
     color: var(--text-muted);
-    min-height: 44px;
+    min-height: 48px;
   }
   .mobile-nav button.active {
     color: var(--primary);
+    border-top-color: var(--primary);
+    font-weight: 700;
+  }
+  .mobile-nav-icon {
+    font-size: 1.08rem;
+    line-height: 1;
+  }
+  .auth-page {
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 12px calc(16px + env(safe-area-inset-bottom, 0px)) 12px;
+  }
+}
+
+@media (max-width: 400px) {
+  .topbar {
+    padding: calc(6px + env(safe-area-inset-top, 0px)) 8px 6px 8px;
+  }
+  .status-pill {
+    padding: 3px 7px;
+    font-size: 0.74rem;
+  }
+  .mobile-nav button {
+    min-width: 44px;
+    font-size: 0.64rem;
   }
 }
 

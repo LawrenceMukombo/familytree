@@ -207,7 +207,7 @@ export function TreeCanvas({
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
     const factor = e.deltaY < 0 ? 1.1 : 0.9;
-    const nextZoom = Math.min(2.2, Math.max(0.3, zoom * factor));
+    const nextZoom = Math.min(2.4, Math.max(0.15, zoom * factor));
     const cursorX = e.clientX - rect.left;
     const cursorY = e.clientY - rect.top;
     const scaleRatio = nextZoom / zoom;
@@ -219,7 +219,7 @@ export function TreeCanvas({
   };
 
   const handleBgPointerDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('.person-node')) return;
+    if ((e.target as HTMLElement).closest('.person-node') || (e.target as HTMLElement).closest('.tree-canvas-hud')) return;
     setPanning({ startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y });
   };
 
@@ -277,12 +277,21 @@ export function TreeCanvas({
 
   const handleTouchMove = (e: React.TouchEvent) => {
     if (e.touches.length === 2) {
-      const d = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-      if (pinchDist !== null) {
-        setZoom((z) => Math.min(2.2, Math.max(0.3, z * (d / pinchDist))));
+      if (panning) setPanning(null);
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const d = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+      if (pinchDist !== null && pinchDist > 0 && containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        const midX = (t0.clientX + t1.clientX) / 2 - rect.left;
+        const midY = (t0.clientY + t1.clientY) / 2 - rect.top;
+        const nextZoom = Math.min(2.4, Math.max(0.15, zoom * (d / pinchDist)));
+        const scaleRatio = nextZoom / zoom;
+        setPan((prev) => ({
+          x: midX - (midX - prev.x) * scaleRatio,
+          y: midY - (midY - prev.y) * scaleRatio,
+        }));
+        setZoom(nextZoom);
       }
       setPinchDist(d);
     }
@@ -294,13 +303,19 @@ export function TreeCanvas({
     const minX = Math.min(...pts.map((p) => p.x));
     const maxX = Math.max(...pts.map((p) => p.x + CARD_WIDTH));
     const minY = Math.min(...pts.map((p) => p.y));
-    const maxY = Math.max(...pts.map((p) => p.y + CARD_HEIGHT));
+    const maxY = Math.max(...pts.map((p) => p.y + CARD_HEIGHT + 40));
     const rect = containerRef.current.getBoundingClientRect();
-    const scaleX = (rect.width - 80) / Math.max(1, maxX - minX);
-    const scaleY = (rect.height - 80) / Math.max(1, maxY - minY);
-    const nextZoom = Math.min(1.1, Math.max(0.35, Math.min(scaleX, scaleY)));
+    const padX = rect.width < 500 ? 24 : 60;
+    const padY = rect.height < 500 ? 24 : 60;
+    const treeW = Math.max(1, maxX - minX);
+    const treeH = Math.max(1, maxY - minY);
+    const scaleX = (rect.width - padX * 2) / treeW;
+    const scaleY = (rect.height - padY * 2) / treeH;
+    const nextZoom = Math.min(1.1, Math.max(0.15, Math.min(scaleX, scaleY)));
+    const centeredX = (rect.width - treeW * nextZoom) / 2 - minX * nextZoom;
+    const centeredY = (rect.height - treeH * nextZoom) / 2 - minY * nextZoom;
     setZoom(nextZoom);
-    setPan({ x: 40 - minX * nextZoom, y: 40 - minY * nextZoom });
+    setPan({ x: centeredX, y: Math.max(padY - minY * nextZoom, centeredY) });
   };
 
   // Auto-fit nicely whenever the user switches layout mode OR loads a tree (especially helpful on mobile!)
@@ -477,7 +492,7 @@ export function TreeCanvas({
               </span>
               <select
                 className="select"
-                style={{ width: 'auto', minWidth: 200, minHeight: 34 }}
+                style={{ flex: '1 1 160px', maxWidth: '100%', minHeight: 38 }}
                 aria-label="Choose second person to connect"
                 value={connectTargetPickId}
                 onChange={(e) => setConnectTargetPickId(e.target.value)}
@@ -1184,6 +1199,31 @@ export function TreeCanvas({
               </div>
             );
           })}
+        </div>
+
+        {/* Thumb-friendly floating zoom & fit HUD (always reachable on small screens) */}
+        <div
+          className="tree-canvas-hud"
+          aria-label="Tree zoom controls"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            aria-label="Zoom out"
+            onClick={() => setZoom((z) => Math.max(0.15, +(z - 0.15).toFixed(2)))}
+          >
+            −
+          </button>
+          <button type="button" aria-label="Fit entire tree on screen" onClick={fitToTree}>
+            Fit ({Math.round(zoom * 100)}%)
+          </button>
+          <button
+            type="button"
+            aria-label="Zoom in"
+            onClick={() => setZoom((z) => Math.min(2.4, +(z + 0.15).toFixed(2)))}
+          >
+            +
+          </button>
         </div>
       </div>
     </div>
